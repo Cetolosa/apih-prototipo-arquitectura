@@ -12,7 +12,7 @@ insert into public.registros(lista, id, datos) values
  ('APIH_Proyectos','PRJ-001','p1.{"id":"PRJ-001","titulo":"Verde a tiempo","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","rag":"Verde","lider":"L","inicioPlan":"2026-08-01","finPlan":"2026-12-31","actualizada":"2026-10-27","deps":[]}'),
  ('APIH_Proyectos','PRJ-002','p1.{"id":"PRJ-002","titulo":"Verde atrasado","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","rag":"Verde","lider":"L","inicioPlan":"2026-05-01","finPlan":"2026-09-01","actualizada":"2026-10-27","deps":[]}'),
  ('APIH_Proyectos','PRJ-003','p1.{"id":"PRJ-003","titulo":"Ámbar","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","rag":"Ámbar","lider":"L","inicioPlan":"2026-08-01","finPlan":"2026-12-31","deps":[]}'),
- ('APIH_Proyectos','PRJ-004','p1.{"id":"PRJ-004","titulo":"Cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Completado","rag":"Verde","lider":"L","deps":[]}');
+ ('APIH_Proyectos','PRJ-004','p1.{"id":"PRJ-004","titulo":"Cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Finalizado","rag":"Verde","lider":"L","deps":[]}');
 begin; set local role authenticated;
 select pg_temp.como('adm@test.cl');
 select pg_temp.ok((public.apih_calculos() -> 'resumen' -> 'ontrack' ->> 'PRJ-001') = 'true', 'verde y a tiempo = on track');

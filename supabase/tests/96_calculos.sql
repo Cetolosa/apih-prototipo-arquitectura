@@ -8,7 +8,7 @@ $$ begin if not coalesce(c, false) then raise exception 'FALLA: %', m; end if; r
 insert into public.registros(lista,id,datos) values
   ('APIH_Config','cfg','p1.{"hoyFija":"2026-10-28","tolDesv":7,"umbralCritico":15,"diasSinUpdate":14,"metodo":{"fasesPrj":["Planificación","Ejecución","Transición","Cierre"]}}'),
   ('APIH_Proyectos','CP-1','p1.{"tipo":"Proyecto","titulo":"Atrasado","area":"A","fase":"Ejecución","estado":"En curso","rag":"Verde","prioridad":"Alta","avance":10,"inicioPlan":"2026-08-01","finPlan":"2026-10-01","presupuesto":1000,"beneficio":1500,"actualizada":"2026-10-27","lider":"Ana","sponsor":"S"}'),
-  ('APIH_Proyectos','CP-2','p1.{"tipo":"Proyecto","titulo":"Cerrado","area":"A","fase":"Cierre","estado":"Completado","finReal":"2026-09-01","finPlan":"2026-08-30","presupuesto":0}'),
+  ('APIH_Proyectos','CP-2','p1.{"tipo":"Proyecto","titulo":"Cerrado","area":"A","fase":"Cierre","estado":"Finalizado","finReal":"2026-09-01","finPlan":"2026-08-30","presupuesto":0}'),
   ('APIH_Hitos','CH-1','p1.{"ini":"CP-1","nombre":"vencido","fase":"Ejecución","fecha":"2026-10-20","completado":false}'),
   ('APIH_Hitos','CH-2','p1.{"ini":"CP-1","nombre":"pronto","fase":"Ejecución","fecha":"2026-10-30","completado":false}'),
   ('APIH_Hitos','CH-3','p1.{"ini":"CP-1","nombre":"tarde","fase":"Planificación","fecha":"2026-09-01","completado":true,"fechaReal":"2026-09-05"}'),

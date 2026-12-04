@@ -20,7 +20,7 @@ insert into public.registros(lista, id, datos) values
  ('APIH_Propuestas','PROP-002','p1.{"id":"PROP-002","titulo":"P2 incompleta","area":"A","tipo":"Propuesta","fase":"Evaluación","estado":"Vigente","sponsor":"","lider":"L","presupuesto":0,"bc":"","deps":[]}'),
  ('APIH_Proyectos','PRJ-001','p1.{"id":"PRJ-001","titulo":"Pr1","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"Pausado","prioridad":"Media","presupuesto":500}'),
  ('APIH_Proyectos','PRJ-002','p1.{"id":"PRJ-002","titulo":"Pr2","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","prioridad":"Media"}'),
- ('APIH_Proyectos','PRJ-003','p1.{"id":"PRJ-003","titulo":"Pr3 cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Completado"}'),
+ ('APIH_Proyectos','PRJ-003','p1.{"id":"PRJ-003","titulo":"Pr3 cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Finalizado"}'),
  ('APIH_Proyectos','PRJ-004','p1.{"id":"PRJ-004","titulo":"Pr4 otra área","area":"B","tipo":"Proyecto","fase":"Ejecución","estado":"En curso"}'),
  ('APIH_Decisiones','DEC-1','p1.{"id":"DEC-1","ini":"PROP-001","tipo":"Iniciar","estado":"Pendiente","titulo":"Iniciar P1","limite":"2026-12-01"}'),
  ('APIH_Decisiones','DEC-2','p1.{"id":"DEC-2","ini":"PROP-002","tipo":"Iniciar","estado":"Pendiente","titulo":"Iniciar P2","limite":"2026-12-01"}'),

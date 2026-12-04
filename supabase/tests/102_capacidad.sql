@@ -12,7 +12,7 @@ insert into public.registros(lista,id,datos) values
  ('APIH_Proyectos','PRJ-K2','p1.{"tipo":"Proyecto","titulo":"K2","area":"BISE","lider":"Pía","fase":"Ejecución","estado":"En curso","inicioPlan":"2026-11-15","finPlan":"2027-01-31","creada":"2026-09-01"}'),
  ('APIH_Proyectos','PRJ-K3','p1.{"tipo":"Proyecto","titulo":"K3","area":"BISE","lider":"Pía","fase":"Planificación","estado":"En curso","inicioPlan":"2026-11-20","finPlan":"2027-03-31","creada":"2026-09-01"}'),
  ('APIH_Proyectos','PRJ-K4','p1.{"tipo":"Proyecto","titulo":"K4","area":"BISE","lider":"Zoé","fase":"Ejecución","estado":"En curso","inicioPlan":"2026-10-01","finPlan":"2026-10-31","creada":"2026-09-01"}'),
- ('APIH_Proyectos','PRJ-K5','p1.{"tipo":"Proyecto","titulo":"K5 terminado","area":"BISE","lider":"Pía","fase":"Cierre","estado":"Completado","inicioPlan":"2026-10-01","finPlan":"2026-12-31"}')
+ ('APIH_Proyectos','PRJ-K5','p1.{"tipo":"Proyecto","titulo":"K5 terminado","area":"BISE","lider":"Pía","fase":"Cierre","estado":"Finalizado","inicioPlan":"2026-10-01","finPlan":"2026-12-31"}')
  on conflict (lista,id) do nothing;
 begin; set local role authenticated;
 select pg_temp.como('tolosa-christian@aramark.cl');
