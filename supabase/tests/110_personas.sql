@@ -11,7 +11,7 @@ insert into public.registros(lista, id, datos) values
  ('APIH_Config','cfg','p1.{"hoyFija":"2026-10-28"}'),
  ('APIH_Proyectos','PRJ-001','p1.{"id":"PRJ-001","titulo":"Uno","area":"A, B","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","rag":"Verde","lider":"Lia - Leo","sponsor":"Sol","negocio":"Nora","deps":[]}'),
  ('APIH_Proyectos','PRJ-002','p1.{"id":"PRJ-002","titulo":"Pausa","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"Stand By","rag":"Verde","lider":"Fuera","deps":[]}'),
- ('APIH_Proyectos','PRJ-003','p1.{"id":"PRJ-003","titulo":"Cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Completado","rag":"Verde","lider":"Lia","deps":[]}'),
+ ('APIH_Proyectos','PRJ-003','p1.{"id":"PRJ-003","titulo":"Cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Finalizado","rag":"Verde","lider":"Lia","deps":[]}'),
  ('APIH_Hitos','H-1','p1.{"id":"H-1","ini":"PRJ-001","nombre":"H1","fase":"Ejecución","resp":"Lia","fecha":"2026-10-01","completado":false}'),
  ('APIH_Hitos','H-2','p1.{"id":"H-2","ini":"PRJ-001","nombre":"H2","fase":"Ejecución","resp":"Lia","fecha":"2026-12-01","completado":false}'),
  ('APIH_Hitos','H-3','p1.{"id":"H-3","ini":"PRJ-002","nombre":"H3","fase":"Ejecución","resp":"Fuera","fecha":"2026-12-01","completado":false}'),

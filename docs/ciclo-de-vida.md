@@ -3,10 +3,11 @@
 Qué cambió y por qué: fase, estado y avance eran tres números que se editaban por separado (botones Fase/Estado/Aprobar, campo «Fase» en Editar, arrastrar en el tablero, % libre). Ahora hay **una** entrada para cambiar de etapa y **un** avance calculado.
 
 ## 1. Cambiar etapa (un solo diálogo)
-- Botón **Cambiar etapa** (panel, ficha, tablero de fases). Reúne «Mover de fase» y «Cambiar estado» (Pausado, Stand By, Cancelado, Completado; en propuestas, Aprobar y crear proyecto).
+- Botón **Cambiar etapa** (panel, ficha, tablero de fases). Reúne «Mover de fase» y «Cambiar estado» (Pausado, Stand By, Cancelado, Finalizado; en propuestas, Aprobar y crear proyecto).
 - Arrastrar una tarjeta en el tablero abre este mismo diálogo, ya posicionado en esa fase. No existe escritura libre de `fase`/`estado`.
 - El diálogo muestra las compuertas de la fase destino; Administra puede forzarlas con motivo (queda en bitácora).
-- **Completado es automático**: al cerrar el último hito de la última fase (Cierre), si las compuertas de cierre se cumplen, el proyecto pasa a Completado con avance 100 % y fin real = hoy. También puede pedirse a mano desde el diálogo (misma validación).
+- **Finalizado es el estado definitivo** (reemplaza a «Completado»; botón «Finalizar proyecto» en la ficha en Cierre) y además es automático: al cerrar el último hito de la última fase (Cierre), si las compuertas de cierre se cumplen, el proyecto pasa a Finalizado con avance 100 % y fin real = hoy. También puede pedirse a mano desde el diálogo (misma validación).
+- **Mi cocina** incluye los proyectos en Cierre mientras estén «En curso» (tenedores, siguientes pasos y ronda de actualización).
 - Servidor: RPC `apih_transicion(p_id, p_fase, p_estado, p_motivo, p_rev, p_forzar, p_nota)`. Las compuertas se evalúan en la base (`apih_faltan_transicion`).
 
 - **Avanzar de fase reprograma el plan desde hoy** (casilla «Reprogramar el plan desde hoy», marcada por defecto, con vista previa): la fase destino empieza hoy; la fase que se deja (y las que se saltan) terminan ayer; las fases siguientes se mueven conservando su duración; las subfases se ajustan a sus nuevas ventanas; el fin del proyecto se recalcula. Queda en la bitácora. Al volver a una fase anterior no se tocan fechas. Si el plan no tiene fechas completas, solo cambia la fase. La línea base se congela antes de reprogramar. Con servidor, la fase cambia por `apih_transicion` y las fechas se guardan después como edición normal.

@@ -21,7 +21,7 @@ insert into public.perfiles (email, nombre, rol, app_rol, areas, ve_montos) valu
 insert into public.registros(lista, id, datos) values
  ('APIH_Proyectos','PRJ-001','p1.{"id":"PRJ-001","titulo":"Pr1","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","sponsor":"Sara Sponsor","inicioPlan":"2026-01-10","finPlan":"2026-12-31","finEst":"2026-12-31","presupuesto":500}'),
  ('APIH_Proyectos','PRJ-002','p1.{"id":"PRJ-002","titulo":"Pr2 otra área","area":"B","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","finPlan":"2026-12-31"}'),
- ('APIH_Proyectos','PRJ-003','p1.{"id":"PRJ-003","titulo":"Pr3 cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Completado","finReal":"2026-09-01"}'),
+ ('APIH_Proyectos','PRJ-003','p1.{"id":"PRJ-003","titulo":"Pr3 cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Finalizado","finReal":"2026-09-01"}'),
  ('APIH_Proyectos','PRJ-004','p1.{"id":"PRJ-004","titulo":"Pr4 cancelado","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"Cancelado","estadoMotivo":"x"}'),
  ('APIH_Propuestas','PROP-001','p1.{"id":"PROP-001","titulo":"Pp1","area":"A","tipo":"Propuesta","fase":"Evaluación","estado":"Rechazada","estadoMotivo":"no"}'),
  ('APIH_Propuestas','PROP-002','p1.{"id":"PROP-002","titulo":"Pp2","area":"A","tipo":"Propuesta","fase":"Evaluación","estado":"Vigente"}');

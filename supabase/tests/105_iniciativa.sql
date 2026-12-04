@@ -30,8 +30,8 @@ select pg_temp.falla($$select public.apih_guardar_iniciativa(null, 'Proyecto', '
 select pg_temp.falla($$select public.apih_guardar_iniciativa(null, 'Proyecto', '{"titulo":"X","lider":"L","areaArr":["A"],"motivoAlta":"m","presupuesto":-5}')$$, 'monto negativo', '%no negativos%', 'presupuesto');
 select pg_temp.falla($$select public.apih_guardar_iniciativa(null, 'Proyecto', '{"titulo":"X","lider":"L","areaArr":["A"],"motivoAlta":"m","avanceManual":150}')$$, 'avance manual > 100', '%0 y 100%', 'avanceManual');
 select pg_temp.falla($$select public.apih_guardar_iniciativa(null, 'Proyecto', '{"titulo":"X","lider":"L","areaArr":["A"],"motivoAlta":"m","inicioPlan":"2026-12-01","finPlan":"2026-11-01"}')$$, 'fin antes del inicio', '%anterior al inicio%', 'finPlan');
-select pg_temp.falla($$select public.apih_guardar_iniciativa(null, 'Proyecto', '{"titulo":"X","lider":"L","areaArr":["A"],"motivoAlta":"m","fase":"Cierre","estado":"Completado","campoInventado":1}')$$, 'campo fuera del catálogo', '%campo desconocido%');
-select pg_temp.ok((public.apih_guardar_iniciativa(null, 'Proyecto', '{"titulo":"Nuevo","lider":"L","areaArr":["A"],"motivoAlta":"Urgencia","tipoIni":"Software","inicioPlan":"2026-11-02","finPlan":"2027-02-26","presupuesto":"120","fase":"Cierre","estado":"Completado"}') ->> 'hitosPlantilla')::int = 2, 'alta con plantilla: solo hitos de fases de proyecto');
+select pg_temp.falla($$select public.apih_guardar_iniciativa(null, 'Proyecto', '{"titulo":"X","lider":"L","areaArr":["A"],"motivoAlta":"m","fase":"Cierre","estado":"Finalizado","campoInventado":1}')$$, 'campo fuera del catálogo', '%campo desconocido%');
+select pg_temp.ok((public.apih_guardar_iniciativa(null, 'Proyecto', '{"titulo":"Nuevo","lider":"L","areaArr":["A"],"motivoAlta":"Urgencia","tipoIni":"Software","inicioPlan":"2026-11-02","finPlan":"2027-02-26","presupuesto":"120","fase":"Cierre","estado":"Finalizado"}') ->> 'hitosPlantilla')::int = 2, 'alta con plantilla: solo hitos de fases de proyecto');
 select pg_temp.ok(pg_temp.j('APIH_Proyectos','PRJ-011') ->> 'fase' = 'Planificación' and pg_temp.j('APIH_Proyectos','PRJ-011') ->> 'estado' = 'En curso', 'id del servidor y fase/estado iniciales (el formulario no los fija)');
 select pg_temp.ok((pg_temp.j('APIH_Proyectos','PRJ-011') ->> 'presupuesto') is null or (pg_temp.j('APIH_Proyectos','PRJ-011') ->> 'presupuesto')::numeric = 120, 'monto normalizado a número (o oculto a quien no ve montos)');
 select pg_temp.ok(exists (select 1 from public.registros_v where lista = 'APIH_Hitos' and substr(datos, 4)::jsonb ->> 'ini' = 'PRJ-011' and substr(datos, 4)::jsonb ->> 'nombre' = 'Pase a producción' and substr(datos, 4)::jsonb ->> 'fecha' = '2027-01-01'), 'fecha del hito de plantilla = inicio + días');
@@ -43,8 +43,8 @@ select pg_temp.falla($$select public.apih_guardar_iniciativa(null, 'Propuesta', 
 select public.apih_guardar_iniciativa('PRJ-011', null, '{"deps":["PRJ-010"],"prioridad":"Alta"}');
 select pg_temp.falla($$select public.apih_guardar_iniciativa('PRJ-010', null, '{"deps":["PRJ-011"]}')$$, 'dependencia circular', '%ciclo%', 'deps');
 select pg_temp.falla($$select public.apih_guardar_iniciativa('PRJ-010', null, '{"deps":["PRJ-010"]}')$$, 'depender de sí misma', '%no existe o es la misma%', 'deps');
-select pg_temp.falla($$select public.apih_guardar_iniciativa('PRJ-011', null, '{"estado":"Completado"}')$$, 'el formulario no cambia el estado (se ignora y no hay error)', null) where false;
-select public.apih_guardar_iniciativa('PRJ-011', null, '{"estado":"Completado","fase":"Cierre"}');
+select pg_temp.falla($$select public.apih_guardar_iniciativa('PRJ-011', null, '{"estado":"Finalizado"}')$$, 'el formulario no cambia el estado (se ignora y no hay error)', null) where false;
+select public.apih_guardar_iniciativa('PRJ-011', null, '{"estado":"Finalizado","fase":"Cierre"}');
 select pg_temp.ok(pg_temp.j('APIH_Proyectos','PRJ-011') ->> 'estado' = 'En curso', 'estado y fase solo con «Cambiar etapa»');
 select pg_temp.ok(exists (select 1 from public.registros_v where lista = 'APIH_Bitacora' and substr(datos, 4)::jsonb ->> 'texto' = 'Actualizada: Prioridad: Media → Alta'), 'bitácora con lo que cambió');
 -- eliminar con sus registros, sin huérfanos

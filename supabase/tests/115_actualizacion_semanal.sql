@@ -12,7 +12,7 @@ insert into public.perfiles (email, nombre, rol, app_rol, areas) values ('adm@te
 insert into public.registros(lista, id, datos) values
  ('APIH_Config','cfg','p1.{"hoyFija":"2026-10-28"}'),
  ('APIH_Proyectos','PRJ-001','p1.{"id":"PRJ-001","titulo":"Uno","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","rag":"Verde","lider":"Ada Administra","inicioPlan":"2026-08-01","finPlan":"2026-12-31","creada":"2026-08-01","finEst":"2026-12-31","est":["finEst","presupuesto"],"deps":[]}'),
- ('APIH_Proyectos','PRJ-002','p1.{"id":"PRJ-002","titulo":"Cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Completado","rag":"Verde","lider":"Ada Administra","deps":[]}');
+ ('APIH_Proyectos','PRJ-002','p1.{"id":"PRJ-002","titulo":"Cerrado","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"Finalizado","rag":"Verde","lider":"Ada Administra","deps":[]}');
 begin; set local role authenticated;
 select pg_temp.como('adm@test.cl');
 select public.apih_actualizacion_semanal('PRJ-001', '{"avance":45,"rag":"Ámbar","finEst":"2027-01-15","logros":"Se entregó X","proximos":"Hacer Y","issue":""}'::jsonb, false);

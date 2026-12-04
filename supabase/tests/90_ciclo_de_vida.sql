@@ -89,8 +89,8 @@ select pg_temp.falla($$select public.apih_transicion('TR-2', 'Ejecución')$$, 'c
 select pg_temp.falla($$select public.apih_transicion('TR-2', 'Ejecución', null, '', null, true, 'x')$$, 'un editor no fuerza', '%compuertas incumplidas%');
 select pg_temp.falla($$select public.apih_transicion('TR-1', null, 'Pausado')$$, 'pausar exige motivo', '%motivo%');
 select pg_temp.falla($$select public.apih_transicion('TR-1', null, 'Pausado', 'x')$$, 'pausar exige fecha de revisión', '%fecha de revisión%');
-select pg_temp.falla($$select public.apih_transicion('TR-1', null, 'Completado')$$, 'solo se completa desde la última fase', '%última fase%');
-select pg_temp.falla($$select public.apih_transicion('TR-3', null, 'Completado')$$, 'completar exige las compuertas de cierre', '%Avance al 100%');
+select pg_temp.falla($$select public.apih_transicion('TR-1', null, 'Finalizado')$$, 'solo se completa desde la última fase', '%última fase%');
+select pg_temp.falla($$select public.apih_transicion('TR-3', null, 'Finalizado')$$, 'completar exige las compuertas de cierre', '%Avance al 100%');
 select pg_temp.falla($$select public.apih_transicion('TR-1', null, 'Aprobada')$$, 'aprobar no es un estado de proyecto', '%');
 select public.apih_transicion('TR-1', 'Ejecución');
 rollback;
@@ -118,7 +118,7 @@ begin; set local role authenticated;
 select pg_temp.como('cv-ed@test.cl');
 select public.apih_hito_estado('TR-3-H1', true);
 reset role;
-select pg_temp.ok(pg_temp.j('APIH_Proyectos','TR-3') ->> 'estado' = 'Completado' and (pg_temp.j('APIH_Proyectos','TR-3') ->> 'avance')::int = 100, 'al completar el último hito de Cierre el proyecto queda Completado al 100 %');
+select pg_temp.ok(pg_temp.j('APIH_Proyectos','TR-3') ->> 'estado' = 'Finalizado' and (pg_temp.j('APIH_Proyectos','TR-3') ->> 'avance')::int = 100, 'al completar el último hito de Cierre el proyecto queda Completado al 100 %');
 select pg_temp.falla($$select public.apih_transicion('TR-3', null, 'En curso')$$, 'un estado final no cambia desde la transición', '%estado final%');
 rollback;
 
@@ -126,10 +126,10 @@ rollback;
 begin; set local role authenticated;
 select pg_temp.como('cv-ed@test.cl');
 select pg_temp.falla($$update public.registros set datos = 'p1.{"id":"TR-1","titulo":"Uno","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"En curso","sponsor":"S","lider":"L","presupuesto":100,"inicioPlan":"2026-01-01","finPlan":"2026-12-31","categoria":"Tecnología"}' where lista='APIH_Proyectos' and id='TR-1'$$, 'editor no cambia la fase por la API directa', '%solo cambia con%');
-select pg_temp.falla($$update public.registros set datos = 'p1.{"id":"TR-1","titulo":"Uno","area":"A","tipo":"Proyecto","fase":"Planificación","estado":"Completado","sponsor":"S","lider":"L","presupuesto":100,"inicioPlan":"2026-01-01","finPlan":"2026-12-31","categoria":"Tecnología"}' where lista='APIH_Proyectos' and id='TR-1'$$, 'editor no cambia el estado por la API directa', '%solo cambia con%');
+select pg_temp.falla($$update public.registros set datos = 'p1.{"id":"TR-1","titulo":"Uno","area":"A","tipo":"Proyecto","fase":"Planificación","estado":"Finalizado","sponsor":"S","lider":"L","presupuesto":100,"inicioPlan":"2026-01-01","finPlan":"2026-12-31","categoria":"Tecnología"}' where lista='APIH_Proyectos' and id='TR-1'$$, 'editor no cambia el estado por la API directa', '%solo cambia con%');
 select pg_temp.ok(pg_temp.filas($$update public.registros set datos = 'p1.{"id":"TR-1","titulo":"Renombrado","area":"A","tipo":"Proyecto","fase":"Planificación","estado":"En curso","sponsor":"S","lider":"L","presupuesto":100,"inicioPlan":"2026-01-01","finPlan":"2026-12-31","categoria":"Tecnología"}' where lista='APIH_Proyectos' and id='TR-1'$$) = 1, 'editor sí edita otros campos');
 select pg_temp.falla($$insert into public.registros(lista,id,datos) values ('APIH_Proyectos','TR-N1','p1.{"id":"TR-N1","titulo":"x","area":"A","tipo":"Proyecto","fase":"Cierre","estado":"En curso"}')$$, 'un proyecto nuevo no nace en otra fase', '%empieza en la fase%');
-select pg_temp.falla($$insert into public.registros(lista,id,datos) values ('APIH_Proyectos','TR-N2','p1.{"id":"TR-N2","titulo":"x","area":"A","tipo":"Proyecto","estado":"Completado"}')$$, 'un proyecto nuevo no nace completado', '%estado inicial%');
+select pg_temp.falla($$insert into public.registros(lista,id,datos) values ('APIH_Proyectos','TR-N2','p1.{"id":"TR-N2","titulo":"x","area":"A","tipo":"Proyecto","estado":"Finalizado"}')$$, 'un proyecto nuevo no nace completado', '%estado inicial%');
 select pg_temp.ok(pg_temp.filas($$insert into public.registros(lista,id,datos) values ('APIH_Proyectos','TR-N3','p1.{"id":"TR-N3","titulo":"x","area":"A","tipo":"Proyecto","fase":"Planificación","estado":"En curso"}')$$) = 1, 'un proyecto nuevo en la primera fase y estado inicial sí se crea');
 rollback;
 
