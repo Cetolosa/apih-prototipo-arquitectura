@@ -114,7 +114,7 @@ async function levantar(opc = {}) {
     const nombres = cand.proargnames, tipos = (await c.query('select unnest($1::oid[]) as t', [cand.tipos])).rows.map(r => r.t);
     const nt = (await c.query('select format_type(oid, null) as n, oid from pg_type where oid = any($1::oid[])', [cand.tipos])).rows, tn = {}; nt.forEach(r => { tn[r.oid] = r.n; });
     const ps = [], partes = [];
-    claves.forEach(k => { const i = nombres.indexOf(k), t = tn[tipos[i]] || 'text'; let v = args[k]; if (v !== null && typeof v === 'object') v = JSON.stringify(v); ps.push(v === undefined ? null : v); partes.push(`${k} => $${ps.length}::${t}`); });
+    claves.forEach(k => { const i = nombres.indexOf(k), t = tn[tipos[i]] || 'text'; let v = args[k]; if (v !== null && typeof v === 'object' && !(Array.isArray(v) && t.endsWith('[]'))) v = JSON.stringify(v); ps.push(v === undefined ? null : v); partes.push(`${k} => $${ps.length}::${t}`); });
     const r = await c.query(`select public.${fn}(${partes.join(', ')}) as r`, ps);
     return r.rows[0].r;
   }
