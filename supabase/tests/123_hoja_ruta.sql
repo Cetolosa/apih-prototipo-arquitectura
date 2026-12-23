@@ -33,6 +33,7 @@ select public.apih_hoja_ruta_guardar('PRJ-010', '{"generado":{"avance":"20%"}}')
 select pg_temp.ok(pg_temp.j() #>> '{ruta,fin,avance}' = '20%', 'lo no editado sigue a lo generado');
 select public.apih_hoja_ruta_guardar('PRJ-010', '{"usar":["foco"]}');
 select pg_temp.ok(pg_temp.j() #>> '{ruta,fin,foco}' = 'A' and pg_temp.j() #> '{ruta,nuevo}' = '[]'::jsonb, 'usar lo generado');
+select public.apih_hoja_ruta_guardar('PRJ-010', '{"final":{"barras":[{"t":"Discovery","de":"2026-12","a":"2027-01","e":"inicio"}]}}');
 select pg_temp.falla($$select public.apih_hoja_ruta_guardar('PRJ-010', '{"generado":{"barras":[{"t":"x","de":"2027-02","a":"2027-01","e":"actual"}]}}')$$, 'tramo al revés', '%en orden%');
 select public.apih_guardar_iniciativa('PRJ-010', null, '{"titulo":"Base 2","prioritaria":false,"atencion":"","ruta":{}}');
 select pg_temp.ok(pg_temp.j() ->> 'titulo' = 'Base 2' and pg_temp.j() ->> 'prioritaria' = 'true' and pg_temp.j() #>> '{ruta,fin,foco}' = 'A', 'el formulario de la iniciativa no toca la hoja de ruta');
