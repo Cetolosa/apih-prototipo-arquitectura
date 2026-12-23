@@ -7,6 +7,8 @@ const orden = new Map(arch.map((f, i) => [f, i])); let fallas = 0; const mal = m
 const principal = fs.readFileSync(path.join(dir, 'principal.js'), 'utf8');
 const cargados = [...principal.matchAll(/import\s+"\.\/([^"]+)"/g)].map(m => m[1]);
 if (JSON.stringify(cargados) !== JSON.stringify(arch.filter(f => f !== '00-registro.js'))) mal('principal.js no carga todos los módulos en orden de archivo');
+{ const idx = fs.readFileSync(path.join(dir, '..', 'index.html'), 'utf8'), pre = [...idx.matchAll(/rel="modulepreload" href="js\/([^"]+)"/g)].map(m => m[1]).sort();   // el arranque pide todos los módulos a la vez
+  if (JSON.stringify(pre) !== JSON.stringify(['principal.js', ...arch].sort())) mal('index.html: los modulepreload no coinciden con los módulos de js/'); }
 for (const f of arch) {
   const t = fs.readFileSync(path.join(dir, f), 'utf8');
   for (const m of t.matchAll(/^import\s+(?:\{[^}]*\}|\*\s+as\s+\w+|\w+)\s+from\s+'\.\/([^']+)';/gm)) {
