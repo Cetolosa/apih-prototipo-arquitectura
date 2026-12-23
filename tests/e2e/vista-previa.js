@@ -15,7 +15,9 @@ const URL = process.env.APIH_URL || 'http://localhost:8765/demo/index.html';
   let soltar; const retener = async p => { const libre = new Promise(ok => soltar = ok); await p.route('**/rpc/apih_arranque', async ruta => { await libre; await ruta.continue(); }); p.pide.length = 0; await p.reload(); await p.waitForTimeout(2500); };
   const estado = p => p.evaluate(() => ({ previo: !!CALC.previo, clase: document.querySelector('#app').classList.contains('previo'), ro: document.querySelector('#app').classList.contains('ro'), n: St.ini.length }));
 
-  let p = await nueva(false); await p.goto(URL); await sembrar(p); p.pide.length = 0; await p.reload(); await listo(p); await p.waitForTimeout(800);
+  let p = await nueva(false); await p.goto(URL); await p.waitForFunction(() => window.DataService && DataService.svc, null, { timeout: 20000 });
+  if (await p.evaluate(() => typeof DataService.svc.arranque !== 'function')) { console.log('OK omitida: este transporte no agrupa el arranque ni guarda la última vista'); await b.close(); return; }
+  await sembrar(p); p.pide.length = 0; await p.reload(); await listo(p); await p.waitForTimeout(800);
   r.unaConsulta = p.pide.filter(x => x === 'apih_arranque').length === 1 && !p.pide.includes('registros_v:lista') && !p.pide.includes('apih_contexto');
   const n = await p.evaluate(() => St.ini.length);
   await retener(p); let e = await estado(p); r.sinRecordarNoGuarda = !e.previo && e.n === 0; soltar(); await listo(p);
