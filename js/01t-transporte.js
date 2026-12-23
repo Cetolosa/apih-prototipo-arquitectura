@@ -146,10 +146,17 @@ export class SupabaseService {
   async personas() { return (await this.rpc('apih_personas', {})) || []; }
   async calculos() { return (await this.rpc('apih_calculos', {})) || { hoy: '', ini: {}, hitos: {}, riesgos: {}, hallazgos: [], puntajes: {}, evm: {}, sem: {}, cambios: {}, capacidad: null, personas: [], mision: {}, notif: null, resumen: null }; }
   async verComo(correo) { return await this.rpc('apih_ver_como', { p_email: correo || null }); }
+  /* Arranque en una sola consulta: las filas quedan en espera y listItems() las consume */
+  async arranque(ents) {
+    const d = await this.rpc('apih_arranque', { p_listas: ents.map(e => this.listName(e)) }), pre = {};
+    ents.forEach(e => pre[this.listName(e)] = []); d.filas.forEach(r => pre[r.lista].push(r)); this.pre = pre;
+    return d;
+  }
   async listItems(ent) {
     const l = encodeURIComponent(this.listName(ent)), idc = this._idCol(ent), out = [], PAGE = 1000;
+    const nombre = this.listName(ent), pre = this.pre && this.pre[nombre]; if (pre) delete this.pre[nombre];
     for (let off = 0; ; off += PAGE) {
-      const { data } = await this._rest('registros_v?select=id,datos,actualizado,puede_editar&lista=eq.' + l + '&order=id&limit=' + PAGE + '&offset=' + off);
+      const { data } = pre ? { data: pre } : await this._rest('registros_v?select=id,datos,actualizado,puede_editar&lista=eq.' + l + '&order=id&limit=' + PAGE + '&offset=' + off);
       for (const r of data || []) {
         let txt;
         if (String(r.datos).startsWith('p1.')) txt = r.datos.slice(3);
@@ -157,7 +164,7 @@ export class SupabaseService {
         (this.ver = this.ver || {})[ent + ':' + r.id] = r.actualizado || null; (this.edit = this.edit || new Map()).set(r.id, !!r.puede_editar);
         out.push({ spid: r.id, f: { [idc]: r.id, [DATOS_COL.n]: txt } });
       }
-      if (!data || data.length < PAGE) break;
+      if (pre || !data || data.length < PAGE) break;
     }
     return out;
   }
