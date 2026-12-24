@@ -46,7 +46,7 @@ begin
     hitos := jsonb_set(hitos, array[coalesce(r.j ->> 'ini', '')], coalesce(hitos -> coalesce(r.j ->> 'ini', ''), '[]'::jsonb) || jsonb_build_array(r.j), true);
   end loop;
   -- 2) riesgos: se calculan con el umbral de su iniciativa (después de leer las iniciativas)
-  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into riesgos from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(zv) za from (select substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Riesgos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
+  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into riesgos from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(zv order by zn) za from (select row_number() over () zn, substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Riesgos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
   -- 3) iniciativas
   for i in select lista, id, substr(datos, 4)::jsonb j from public.registros_v where lista in ('APIH_Proyectos', 'APIH_Propuestas') and left(substr(datos, 4), 1) = '{' loop
     j := i.j; es_prop := j ->> 'tipo' = 'Propuesta' or i.lista = 'APIH_Propuestas';
@@ -127,8 +127,8 @@ declare hm jsonb; rm jsonb;   -- hitos y riesgos por iniciativa, leídos una sol
 begin
   if public.apih_rol() is null then return jsonb_build_object('senales', '{}'::jsonb, 'trabajo', '[]'::jsonb); end if;
   calc := public.apih_calculos_base();
-  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into hm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(zv) za from (select substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Hitos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
-  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into rm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(jsonb_build_object('id', id, 'x', zv)) za from (select id, substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Riesgos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
+  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into hm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(zv order by zn) za from (select row_number() over () zn, substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Hitos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
+  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into rm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(jsonb_build_object('id', id, 'x', zv) order by zn) za from (select row_number() over () zn, id, substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Riesgos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
   select * into per from public.perfiles where email = public.apih_email();
   me := coalesce(nullif(per.nombre, ''), per.email, '');
   for r in select id, substr(datos, 4)::jsonb j from public.registros_v where lista in ('APIH_Proyectos','APIH_Propuestas') and left(substr(datos, 4), 1) = '{' loop
@@ -220,8 +220,8 @@ declare hm jsonb; rm jsonb;   -- hitos y riesgos por iniciativa, leídos una sol
   amb numeric; roj numeric; dias int; falta text[]; pq int; fq int; py int; fy int; fe date; cnt int;
   cand record; semm jsonb := '{}'::jsonb; camm jsonb := '{}'::jsonb; per public.perfiles; evmm jsonb := '{}'::jsonb; em jsonb; mov int; nue int; bh jsonb;
 begin
-  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into hm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(zv) za from (select substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Hitos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
-  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into rm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(jsonb_build_object('id', id, 'x', zv)) za from (select id, substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Riesgos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
+  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into hm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(zv order by zn) za from (select row_number() over () zn, substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Hitos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
+  select coalesce(jsonb_object_agg(zk, za), '{}'::jsonb) into rm from (select coalesce(zv ->> 'ini', '') zk, jsonb_agg(jsonb_build_object('id', id, 'x', zv) order by zn) za from (select row_number() over () zn, id, substr(datos, 4)::jsonb zv from public.registros_v where lista = 'APIH_Riesgos' and left(substr(datos, 4), 1) = '{') zq group by 1) zt;
   -- iniciativas visibles para quien llama
   for r in select lista, id, substr(datos, 4)::jsonb j from public.registros_v where lista in ('APIH_Proyectos', 'APIH_Propuestas') and left(substr(datos, 4), 1) = '{' order by id loop
     j := r.j || jsonb_build_object('_prop', (r.j ->> 'tipo' = 'Propuesta' or r.lista = 'APIH_Propuestas'));
