@@ -147,7 +147,6 @@ export class SupabaseService {
   async calculos() { return (await this.rpc('apih_calculos', {})) || { hoy: '', ini: {}, hitos: {}, riesgos: {}, hallazgos: [], puntajes: {}, evm: {}, sem: {}, cambios: {}, capacidad: null, personas: [], mision: {}, notif: null, resumen: null }; }
   async verComo(correo) { return await this.rpc('apih_ver_como', { p_email: correo || null }); }
   /* cálculos, cocina y «Mi trabajo» en una sola consulta: el servidor calcula la base una vez */
-  async indicadores() { return await this.rpc('apih_indicadores', {}); }
   /* Arranque en una sola consulta: las filas quedan en espera y listItems() las consume. Con las listas ya leídas, solo viajan las filas que cambiaron */
   async arranque(ents) {
     const nombres = ents.map(e => this.listName(e)), d = (await this._cambios(nombres).catch(() => null)) || await this.rpc('apih_arranque', { p_listas: nombres }), pre = {};
