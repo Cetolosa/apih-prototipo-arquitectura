@@ -14,7 +14,8 @@ function correr(t) {   // asíncrono: el servidor de la demo vive en este mismo 
   if (!fs.existsSync(path.join(__dirname, '..', 'docs', 'seed', 'iniciativas-sinteticas.json'))) spawnSync('node', [path.join(__dirname, 'generar-seed.js')], { stdio: 'inherit' });
   const be = BACKEND ? await require('./backend-pruebas').levantar() : null, srv = await servir(be); let fallas = 0; const R = [];
   fs.mkdirSync('/tmp/t/out', { recursive: true }); fs.copyFileSync(path.join(__dirname, '..', 'docs', 'seed', 'iniciativas-sinteticas.json'), '/tmp/t/out/iniciativas-sinteticas.json');
-  for (const t of (process.env.SOLO ? process.env.SOLO.split(',') : PRUEBAS)) {
+  const [grupo, grupos] = (process.env.GRUPO ?? '1/1').split('/').map(Number);   // GRUPO=2/4: la CI reparte las pruebas en paralelo
+  for (const t of (process.env.SOLO ? process.env.SOLO.split(',') : PRUEBAS.filter((_, i) => i % grupos === grupo - 1))) {
     if (be) await be.reiniciar();   // cada prueba parte de la base de seed, sin rastros de la anterior
     const t0 = Date.now(), r = await correr(t);
     const ult = (r.stdout || '').trim().split('\n').pop().slice(0, 100), mal = r.status !== 0 || /FALLA/.test(r.stdout || '');
