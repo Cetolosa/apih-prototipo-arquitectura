@@ -78,13 +78,14 @@ async function levantar(opc = {}) {
   await reiniciar();
 
   /* Ejecuta fn dentro de una transacción con el rol y los reclamos del token (como PostgREST). */
-  async function comoUsuario(claims, fn) {
+  async function comoUsuario(claims, fn, headers) {
     const c = await pool.connect();
     try {
       await c.query('begin');
       await c.query('set local role ' + (claims ? 'authenticated' : 'anon'));
       const cl = JSON.stringify(claims || { role: 'anon' });
       await c.query("select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim', $1, true)", [cl]);
+      if (headers && claims) { await c.query("select set_config('request.headers', $1, true)", [JSON.stringify(headers)]); await c.query('select public.apih_antes()'); }   // como el db_pre_request de PostgREST
       const r = await fn(c); await c.query('commit'); return r;
     } catch (e) { await c.query('rollback').catch(() => { }); throw e; } finally { c.release(); }
   }
@@ -126,7 +127,7 @@ async function levantar(opc = {}) {
     const claims = cl && cl.role === 'authenticated' ? cl : null;
     try {
       if (rel.startsWith('rpc/') && m === 'POST') {
-        const args = JSON.parse((await leerCuerpo(req)) || '{}'), r = await comoUsuario(claims, c => rpc(c, rel.slice(4), args));
+        const args = JSON.parse((await leerCuerpo(req)) || '{}'), r = await comoUsuario(claims, c => rpc(c, rel.slice(4), args), req.headers);
         return r === null || r === undefined ? json(res, 204, null) : json(res, 200, r);
       }
       if (rel === 'registros_v' && m === 'GET') {
