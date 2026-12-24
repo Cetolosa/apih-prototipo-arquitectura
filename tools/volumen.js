@@ -4,7 +4,7 @@
    Uso: node tools/volumen.js [1000,10000,100000] · no toca Supabase. */
 const http = require('http'), { levantar } = require('./backend-pruebas');
 const TAM = (process.argv[2] || '1000,10000,100000').split(',').map(Number);
-const LIMITE = process.env.LIMITES ? { arranque: 1500, cambios: 1200, marca: 400, calculos: 8000 } : {};   // ms, a 10.000 registros: si se superan, la CI falla
+const LIMITE = process.env.LIMITES ? { arranque: 1500, cambios: 1200, marca: 400, calculos: 8000, cielo: 8000 } : {};   // ms, a 10.000 registros: si se superan, la CI falla
 let fallas = 0;
 (async () => {
   const be = await levantar(), srv = http.createServer((q, r) => be.manejar(q, r)); await new Promise(ok => srv.listen(0, ok));
@@ -28,7 +28,7 @@ let fallas = 0;
     await medir('arranque', () => pedir('rpc/apih_arranque', { p_listas: L }));
     await medir('cambios', () => pedir('rpc/apih_cambios', { p_listas: L, p_desde: new Date().toISOString() }));
     await medir('marca', () => pedir('registros_v?select=actualizado&order=actualizado.desc&limit=1', null, { Prefer: 'count=exact' }));
-    if (n <= 10000) await medir('calculos', () => pedir('rpc/apih_calculos', {}));
+    if (n <= 10000) { await medir('calculos', () => pedir('rpc/apih_calculos', {})); await medir('cielo', () => pedir('rpc/apih_cielo', {})); }
     console.log(JSON.stringify(m));
   }
   srv.close(); await be.cerrar(); process.exit(fallas ? 1 : 0);
