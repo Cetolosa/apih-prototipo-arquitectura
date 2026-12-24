@@ -146,15 +146,34 @@ export class SupabaseService {
   async personas() { return (await this.rpc('apih_personas', {})) || []; }
   async calculos() { return (await this.rpc('apih_calculos', {})) || { hoy: '', ini: {}, hitos: {}, riesgos: {}, hallazgos: [], puntajes: {}, evm: {}, sem: {}, cambios: {}, capacidad: null, personas: [], mision: {}, notif: null, resumen: null }; }
   async verComo(correo) { return await this.rpc('apih_ver_como', { p_email: correo || null }); }
-  /* Arranque en una sola consulta: las filas quedan en espera y listItems() las consume */
+  /* cálculos, cocina y «Mi trabajo» en una sola consulta: el servidor calcula la base una vez */
+  async indicadores() { return await this.rpc('apih_indicadores', {}); }
+  /* Arranque en una sola consulta: las filas quedan en espera y listItems() las consume. Con las listas ya leídas, solo viajan las filas que cambiaron */
   async arranque(ents) {
-    const d = await this.rpc('apih_arranque', { p_listas: ents.map(e => this.listName(e)) }), pre = {};
-    ents.forEach(e => pre[this.listName(e)] = []); d.filas.forEach(r => pre[r.lista].push(r)); this.pre = pre;
+    const nombres = ents.map(e => this.listName(e)), d = (await this._cambios(nombres).catch(() => null)) || await this.rpc('apih_arranque', { p_listas: nombres }), pre = {};
+    nombres.forEach(n => pre[n] = []); d.filas.forEach(r => pre[r.lista].push(r)); this.pre = pre;
+    if (!d.delta) this.completa = Date.now();
+    this.desde = d.filas.reduce((m, r) => r.actualizado && (!m || Date.parse(r.actualizado) > Date.parse(m)) ? r.actualizado : m, d.delta ? this.desde : null);
+    this.quien = JSON.stringify(d.contexto);
     return d;
+  }
+  /* null = hace falta la lectura completa: primera vez, hace más de 10 min, cambió quién mira o apareció un registro que no está en la copia */
+  async _cambios(nombres) {
+    const c = this.copia;
+    if (!this.desde || !c || !nombres.every(n => c[n]) || Date.now() - this.completa > 600000) return null;
+    const d = await this.rpc('apih_cambios', { p_listas: nombres, p_desde: this.desde });
+    if (JSON.stringify(d.contexto) !== this.quien) return null;
+    const nuevas = new Map(d.filas.map(r => [r.lista + '|' + r.id, r])), filas = [];
+    for (const n of nombres) for (const [id, edita] of d.ids[n] || []) {
+      const r = nuevas.get(n + '|' + id) || c[n].get(id);
+      if (!r) return null;
+      filas.push(Object.assign({}, r, { lista: n, puede_editar: edita }));
+    }
+    return Object.assign(d, { filas, delta: true });
   }
   async listItems(ent) {
     const l = encodeURIComponent(this.listName(ent)), idc = this._idCol(ent), out = [], PAGE = 1000;
-    const nombre = this.listName(ent), pre = this.pre && this.pre[nombre]; if (pre) delete this.pre[nombre];
+    const nombre = this.listName(ent), pre = this.pre && this.pre[nombre], leidas = new Map(); if (pre) delete this.pre[nombre];
     for (let off = 0; ; off += PAGE) {
       const { data } = pre ? { data: pre } : await this._rest('registros_v?select=id,datos,actualizado,puede_editar&lista=eq.' + l + '&order=id&limit=' + PAGE + '&offset=' + off);
       for (const r of data || []) {
@@ -162,10 +181,11 @@ export class SupabaseService {
         if (String(r.datos).startsWith('p1.')) txt = r.datos.slice(3);
         else throw new Error('«' + r.id + '» tiene un formato antiguo (cifrado) y no se puede leer. Avisa al administrador.');
         (this.ver = this.ver || {})[ent + ':' + r.id] = r.actualizado || null; (this.edit = this.edit || new Map()).set(r.id, !!r.puede_editar);
-        out.push({ spid: r.id, f: { [idc]: r.id, [DATOS_COL.n]: txt } });
+        out.push({ spid: r.id, f: { [idc]: r.id, [DATOS_COL.n]: txt } }); leidas.set(r.id, r);
       }
       if (pre || !data || data.length < PAGE) break;
     }
+    (this.copia = this.copia || {})[nombre] = leidas;   // copia de lo leído: base para traer después solo lo que cambie
     return out;
   }
   async stamp() {
