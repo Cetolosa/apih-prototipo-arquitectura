@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
 jobs:
-  e2e:
+  revision:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -12,7 +12,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: sudo apt-get update && sudo apt-get install -y postgresql libfaketime   # backend de pruebas: Postgres real con las migraciones del repositorio
       - run: npm ci
       - run: node tools/guardia-reglas.js && node tools/lint-terminos.js && node tools/verificar-modulos.js
       - name: Traspaso automático al Corporativo y paridad (si hay acceso; el CI del Corporativo la exige siempre)
@@ -38,12 +37,29 @@ jobs:
           fi
           [ -z "$FALLA" ] || { echo "::error::Falta traspasar el servidor (ver FALLA arriba): escribir el comando en api/src del Corporativo"; exit 1; }
       - run: node tools/empaquetar-migraciones.js && git diff --exit-code supabase/aplicar_en_supabase.sql   # el paquete para Supabase debe estar al día
+
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        grupo: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y postgresql libfaketime   # backend de pruebas: Postgres real con las migraciones del repositorio
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+        env:
+          GRUPO: ${{ matrix.grupo }}/4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: junit-e2e
+          name: junit-e2e-${{ matrix.grupo }}
           path: test-results/e2e-junit.xml
 
   sql:
