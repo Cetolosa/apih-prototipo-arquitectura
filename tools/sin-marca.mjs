@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Quita la marca del sitio YA ARMADO (lo que publica Pages). El código fuente no cambia: sigue igual al Corporativo.
+// Reemplaza la marca por «LaEmpresa» en el sitio YA ARMADO (lo que publica Pages). El código fuente no cambia: sigue igual al Corporativo.
 // Uso: node tools/sin-marca.mjs <carpeta-del-sitio>   · falla si queda alguna referencia.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,11 +10,10 @@ if (!SITIO || !fs.existsSync(path.join(SITIO, 'index.html'))) { console.error('U
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 
 const CAMBIOS = [
-  ['APIH (Aramark Portfolio Intelligence Hub)', 'APIH (Portfolio Intelligence Hub)'], ['Aramark Portfolio Intelligence Hub', 'Portfolio Intelligence Hub'],
-  [' de Aramark Chile', ''], ['Aramark Chile · ', ''], ['Aramark · PM: ', 'PM: '], ['PM Aramark: ', 'PM: '],
-  ['Restablecer a Aramark corporativo', 'Restablecer estilo base'], ["'Aramark corporativo'", "'Base'"],
-  ['nombre.apellido@aramark.cl', 'correo@ejemplo.com'], ['Correo corporativo', 'Correo'], ['correo corporativo', 'correo'],
-  ['Aramark', 'APIH'], ['aramark', 'base'], ['--ar-', '--mk-'], ['#FC0119', '#0D446A'],
+  ['nombre.apellido@aramark.cl', 'nombre.apellido@laempresa.cl'], ['Correo corporativo', 'Correo'], ['correo corporativo', 'correo'],
+  ['Aramark Chile', 'LaEmpresa'], ['<span class="logo big">A</span>', '<span class="logo big">L</span>'],
+  // la clave interna del tema no se ve: queda neutra
+  ['Aramark', 'LaEmpresa'], ['aramark', 'base'], ['--ar-', '--mk-'], ['#FC0119', '#0D446A'],
   // logos
   [', "bwdw": "img/bwdw.png"', ''],
   // un tema guardado con la clave anterior cae en el estilo base, no en el original crema
