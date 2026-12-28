@@ -14,6 +14,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node tools/guardia-reglas.js && node tools/lint-terminos.js && node tools/verificar-modulos.js
+      - name: El sitio publicado no puede llevar referencias de marca
+        run: mkdir /tmp/sitio && cp -r index.html apih-config.js js css img /tmp/sitio/ && node tools/sin-marca.mjs /tmp/sitio
       - name: Traspaso automático al Corporativo y paridad (si hay acceso; el CI del Corporativo la exige siempre)
         env:
           CORP_TOKEN: ${{ secrets.CORP_TOKEN }}

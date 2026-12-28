@@ -32,6 +32,7 @@ jobs:
           cp index.html apih-config.js _site/
           cp -r js css img _site/
           touch _site/.nojekyll
+          node tools/sin-marca.mjs _site
       - name: Inyectar la clave publishable (variable de Actions, no está en el repositorio)
         env:
           CLAVE: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
