@@ -72,13 +72,17 @@ alter table apih_idx.iniciativas enable row level security;
 alter table apih_idx.hitos enable row level security;
 alter table apih_idx.hitos_resumen enable row level security;
 
+create or replace function apih_idx.en_orden(t text) returns text[] language sql immutable as
+$$ select coalesce(array(select left(p, 60) from unnest(string_to_array(translate(lower(coalesce(t, '')), E'.,;:!?¡¿()[]{}<>"''«»“”‘’/\\|+=*%$#@&^~-_—–·…`\t\n\r\u00a0', repeat(' ', 60)), ' ')) with ordinality u(p, o)
+                        where p <> '' order by o), '{}') $$;
 create or replace function apih_idx.palabras_de(t text) returns text[] language sql immutable as
-$$ select coalesce(array_agg(distinct left(p, 60) collate "C"), '{}')
-     from unnest(string_to_array(translate(lower(coalesce(t, '')), E'.,;:!?¡¿()[]{}<>"''«»“”‘’/\\|+=*%$#@&^~-_—–·…`\t\n\r\u00a0', repeat(' ', 60)), ' ')) p
-    where p <> '' $$;
+$$ select coalesce(array(select distinct p collate "C" from unnest(apih_idx.en_orden(t)) p), '{}') $$;
 
 create or replace function apih_idx.busca_de(t text) returns tsvector language sql immutable as
 $$ select array_to_tsvector(apih_idx.palabras_de(t)) $$;
+
+create or replace function apih_idx.sin_fichas(t text[]) returns text[] language sql immutable as
+$$ select coalesce(array(select x from unnest(t) x where x not like '@%' order by x collate "C"), '{}') $$;
 
 create or replace function apih_idx.json_de(p_datos text) returns jsonb language plpgsql immutable as
 $$ declare j jsonb; begin
@@ -104,7 +108,7 @@ $$ select row(p_id, coalesce(j ->> 'ini', ''), p_area, nullif(j -> 'nombre', 'nu
 create or replace function apih_idx.contar(p_signo int, p_ini text, p_hito text) returns void language plpgsql security definer set search_path = public as
 $$ begin
   insert into apih_idx.hitos_resumen as r
-  select i.toks, i.comun, i.areas_f, i.es_prop, case when h.area is not distinct from i.area then '' else coalesce(h.area, '-') end, h.cat_k, h.completado, h.fecha_t, p_signo * count(*)
+  select apih_idx.sin_fichas(i.toks), i.comun, i.areas_f, i.es_prop, case when h.area is not distinct from i.area then '' else coalesce(h.area, '-') end, h.cat_k, h.completado, h.fecha_t, p_signo * count(*)
     from apih_idx.hitos h join apih_idx.iniciativas i on i.id = h.ini
    where (p_hito is null and h.ini = p_ini or h.id = p_hito) and coalesce(i.estado, '') not in ('Stand By', 'Cancelado')
    group by 1, 2, 3, 4, 5, 6, 7, 8
@@ -113,7 +117,7 @@ $$ begin
   if p_signo < 0 then
     delete from apih_idx.hitos_resumen r using apih_idx.hitos h, apih_idx.iniciativas i
      where r.n = 0 and i.id = h.ini and (p_hito is null and h.ini = p_ini or h.id = p_hito)
-       and r.toks = i.toks and r.comun = i.comun and r.areas_f = i.areas_f and r.es_prop = i.es_prop
+       and r.toks = apih_idx.sin_fichas(i.toks) and r.comun = i.comun and r.areas_f = i.areas_f and r.es_prop = i.es_prop
        and r.dif = case when h.area is not distinct from i.area then '' else coalesce(h.area, '-') end
        and r.cat_k = h.cat_k and r.completado = h.completado and r.fecha_t = h.fecha_t;
   end if;
@@ -174,7 +178,7 @@ $$ begin truncate apih_idx.iniciativas, apih_idx.hitos, apih_idx.hitos_resumen; 
 
 -- Carga completa (primera vez o después de cargar datos con los disparadores apagados). Bloquea las escrituras mientras corre.
 create or replace function apih_idx.reconstruir() returns void language plpgsql security definer set search_path = public as
-$$ begin
+$$ declare r text; begin
   lock table public.registros in share row exclusive mode;
   truncate apih_idx.iniciativas, apih_idx.hitos, apih_idx.hitos_resumen;
   insert into apih_idx.iniciativas
@@ -190,9 +194,13 @@ $$ begin
     left join apih_idx.iniciativas i on i.id = h.ini;
   create index hitos_busca_idx on apih_idx.hitos using gin (busca);
   insert into apih_idx.hitos_resumen
-  select i.toks, i.comun, i.areas_f, i.es_prop, case when h.area is not distinct from i.area then '' else coalesce(h.area, '-') end, h.cat_k, h.completado, h.fecha_t, count(*)
+  select apih_idx.sin_fichas(i.toks), i.comun, i.areas_f, i.es_prop, case when h.area is not distinct from i.area then '' else coalesce(h.area, '-') end, h.cat_k, h.completado, h.fecha_t, count(*)
     from apih_idx.hitos h join apih_idx.iniciativas i on i.id = h.ini where coalesce(i.estado, '') not in ('Stand By', 'Cancelado') group by 1, 2, 3, 4, 5, 6, 7, 8;
   analyze apih_idx.iniciativas; analyze apih_idx.hitos; analyze apih_idx.hitos_resumen;
+  -- las demás tablas derivadas (migraciones siguientes) dependen de las iniciativas
+  for r in select proname::text from pg_proc where pronamespace = 'apih_idx'::regnamespace and proname like 'reconstruir\_%' order by 1 loop
+    execute format('select apih_idx.%I()', r);
+  end loop;
 end $$;
 
 drop trigger if exists apih_idx_escribir on public.registros;
@@ -264,8 +272,7 @@ begin
     tab := tab || 'h.cat_k = left($5, 300) and h.cat = $5'::text;
   end if;
   terms := (select coalesce(array_agg(w order by o), '{}') from (
-              select w, min(o) o from unnest(string_to_array(translate(lower(s_q), E'.,;:!?¡¿()[]{}<>"''«»“”‘’/\\|+=*%$#@&^~-_—–·…`\t\n\r\u00a0', repeat(' ', 60)), ' ')) with ordinality u(w0, o),
-                lateral (select left(w0, 60) w) l where w0 <> '' group by w order by min(o) limit 6) z);
+              select w, min(o) o from unnest(apih_idx.en_orden(s_q)) with ordinality z(w, o) group by w order by min(o) limit 6) y);
   if cardinality(terms) > 0 then   -- cada palabra escrita inicia alguna del nombre del hito o del título de su iniciativa
     tab := tab || format('h.busca @@ %L::tsquery', (select string_agg('''' || w || ''':*', ' & ') from unnest(terms) w));
   end if;
