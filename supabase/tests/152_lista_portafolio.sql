@@ -8,7 +8,7 @@ $$ begin if not coalesce(c, false) then raise exception 'FALLA: %', m; end if; r
 -- cartera visible con sus cifras: registros_v + apih_calculos_base()
 create or replace function pg_temp.cartera() returns table (id text, j jsonb, prop boolean, avance float8, desv float8, forecast text, atrasado boolean, listos int, total int, proximo jsonb)
 language sql as $$
-with calc as (select public.apih_calculos_base() -> 'ini' c),
+with calc as materialized (select public.apih_calculos_base() -> 'ini' c),
 ini as (select distinct on (v.id) v.id, v.lista, substr(v.datos, 4)::jsonb j from public.registros_v v where v.lista in ('APIH_Proyectos', 'APIH_Propuestas') order by v.id, v.lista collate "C"),
 h as (select v.id, substr(v.datos, 4)::jsonb x from public.registros_v v where v.lista = 'APIH_Hitos')
 select i.id, i.j, (i.lista = 'APIH_Propuestas' or coalesce(i.j ->> 'tipo', '') = 'Propuesta'), (c -> i.id ->> 'avance')::float8, (c -> i.id ->> 'desv')::float8, c -> i.id ->> 'forecast',
