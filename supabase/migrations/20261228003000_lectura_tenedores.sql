@@ -19,13 +19,19 @@ create table apih_idx.tenedores (
   h         int[] not null,           -- 8 encendidos y 8 pendientes, de la semana más antigua a la actual
   raro      boolean not null          -- algún registro suyo tiene otro alcance: se calcula al leer, con lo que la persona ve
 );
-create table apih_idx.tenedores_hijas (lista text not null, id text collate "C" not null, ini text collate "C" not null, primary key (lista, id));
+create table apih_idx.tenedores_hijas (lista text not null, id text collate "C" not null, ini text collate "C" not null,
+  autor text,      -- autor de una actualización de bitácora (insignias de quien llama)
+  primary key (lista, id));
 create index tenedores_hijas_ini_idx on apih_idx.tenedores_hijas (ini);
+create index tenedores_hijas_autor_idx on apih_idx.tenedores_hijas ((left(autor, 300))) where autor is not null;
 create table apih_idx.tenedores_estado (hoy date);   -- día del último cálculo completo; nulo: no vale
 alter table apih_idx.tenedores enable row level security;
 alter table apih_idx.tenedores_hijas enable row level security;
 alter table apih_idx.tenedores_estado enable row level security;
 insert into apih_idx.tenedores_estado values (null);
+
+create or replace function apih_idx.autor_de(p_lista text, j jsonb) returns text language sql immutable as
+$$ select case when p_lista = 'APIH_Bitacora' and j ->> 'tipo' = 'Actualización' then j ->> 'autor' end $$;
 
 -- Fila de un proyecto leyendo solo lo suyo; sin fila si no entra en la cartera. p_visibles: solo los registros que la persona ve.
 create or replace function apih_idx.tenedor_de(p_id text, p_visibles boolean) returns setof apih_idx.tenedores language plpgsql stable security definer set search_path = public as
@@ -119,10 +125,11 @@ begin
       and not exists (select 1 from public.registros r where r.lista = v.lista and r.id = v.id);
   end if;
   if tg_op <> 'DELETE' then
-    with n as (select lista, id, coalesce(apih_idx.json_de(datos) ->> 'ini', '') ini from nuevas where lista = any (listas)),
+    with n as (select lista, id, coalesce(j ->> 'ini', '') ini, apih_idx.autor_de(lista, j) autor
+                 from (select lista, id, apih_idx.json_de(datos) j from nuevas where lista = any (listas) offset 0) q),
     antes as (select h.ini from apih_idx.tenedores_hijas h join n using (lista, id)),
-    pone as (insert into apih_idx.tenedores_hijas as h select lista, id, ini from n order by lista, id
-              on conflict (lista, id) do update set ini = excluded.ini returning h.ini)
+    pone as (insert into apih_idx.tenedores_hijas as h select lista, id, ini, autor from n order by lista, id
+              on conflict (lista, id) do update set ini = excluded.ini, autor = excluded.autor returning h.ini)
     select coalesce(array_agg(ini), '{}') into mas_ from (select ini from antes union select ini from pone) z;
     inis := inis || mas_ || coalesce((select array_agg(id) from nuevas where lista = 'APIH_Proyectos'), '{}');
   end if;
@@ -168,8 +175,9 @@ $$ begin
   lock table public.registros in share row exclusive mode;
   truncate apih_idx.tenedores, apih_idx.tenedores_hijas;
   insert into apih_idx.tenedores_hijas
-  select lista, id, coalesce(apih_idx.json_de(datos) ->> 'ini', '') from public.registros
-   where lista in ('APIH_Hitos', 'APIH_Compromisos', 'APIH_Cambios', 'APIH_Riesgos', 'APIH_Bitacora');
+  select lista, id, coalesce(j ->> 'ini', ''), apih_idx.autor_de(lista, j)
+    from (select lista, id, apih_idx.json_de(datos) j from public.registros
+           where lista in ('APIH_Hitos', 'APIH_Compromisos', 'APIH_Cambios', 'APIH_Riesgos', 'APIH_Bitacora') offset 0) q;
   analyze apih_idx.tenedores_hijas;
   begin
     insert into apih_idx.tenedores
