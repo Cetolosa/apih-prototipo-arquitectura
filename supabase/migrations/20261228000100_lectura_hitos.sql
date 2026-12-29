@@ -12,6 +12,9 @@ revoke all on schema apih_idx from public, anon, authenticated;
 drop function if exists apih_idx.fila_iniciativa(text, text, text, jsonb);
 drop function if exists apih_idx.fila_hito(text, text, jsonb);
 drop table if exists apih_idx.hitos, apih_idx.iniciativas, apih_idx.hitos_resumen;
+do $$ declare r text; begin   -- las cargas de las migraciones siguientes: cada una vuelve a crear la suya (aquí no se ejecuta una versión anterior)
+  for r in select proname::text from pg_proc where pronamespace = to_regnamespace('apih_idx') and proname like 'reconstruir\_%' loop execute format('drop function apih_idx.%I()', r); end loop;
+end $$;
 
 -- Iniciativas (proyectos y propuestas): lo que filtra y autoriza
 create table apih_idx.iniciativas (
@@ -182,15 +185,17 @@ $$ declare r text; begin
   lock table public.registros in share row exclusive mode;
   truncate apih_idx.iniciativas, apih_idx.hitos, apih_idx.hitos_resumen;
   insert into apih_idx.iniciativas
-  select (apih_idx.fila_iniciativa(q.id, q.lista, q.area, q.j)).*
+  select f.*
     from (select distinct on (id) id, lista, area, j from (select id, lista, area, apih_idx.json_de(datos) j from public.registros
                                                           where lista in ('APIH_Proyectos', 'APIH_Propuestas') offset 0) x
-           where j is not null order by id, lista collate "C") q;
+           where j is not null order by id, lista collate "C") q
+   cross join lateral apih_idx.fila_iniciativa(q.id, q.lista, q.area, q.j) f;
   drop index if exists apih_idx.hitos_busca_idx;   -- más rápido crearlo al final
   insert into apih_idx.hitos
   select h.id, h.ini, h.area, h.nombre, h.cat, h.cat_k, h.fase, h.fecha, h.fecha_t, h.fecha_real, h.resp, h.resp_t, h.resp_k, h.completado, h.clave,
          apih_idx.busca_de(coalesce(h.nombre #>> '{}', '') || ' ' || coalesce(i.titulo, ''))
-    from (select (apih_idx.fila_hito(q.id, q.area, q.j)).* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Hitos' offset 0) q where q.j is not null offset 0) h
+    from (select f.* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Hitos' offset 0) q
+           cross join lateral apih_idx.fila_hito(q.id, q.area, q.j) f where q.j is not null offset 0) h
     left join apih_idx.iniciativas i on i.id = h.ini;
   create index hitos_busca_idx on apih_idx.hitos using gin (busca);
   insert into apih_idx.hitos_resumen

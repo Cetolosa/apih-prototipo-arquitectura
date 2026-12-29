@@ -3,6 +3,7 @@
 -- Referencia: api/src/commands/listas.ts (riesgosDeReferencia) del Corporativo.
 -- Cada fila lleva su alcance y lo que hereda de la iniciativa; los conteos se mantienen con las mismas filas.
 -- =====================================================================================
+drop function if exists apih_idx.fila_riesgo(text, text, jsonb);
 drop table if exists apih_idx.riesgos, apih_idx.riesgos_n, apih_idx.riesgos_ini, apih_idx.riesgos_duenos;
 
 create table apih_idx.riesgos (
@@ -144,13 +145,17 @@ create or replace function apih_idx.reconstruir_riesgos() returns void language 
 $$ begin
   lock table public.registros in share row exclusive mode;
   truncate apih_idx.riesgos, apih_idx.riesgos_n, apih_idx.riesgos_ini, apih_idx.riesgos_duenos;
+  drop index if exists apih_idx.riesgos_toks_idx, apih_idx.riesgos_busca_idx;
   insert into apih_idx.riesgos
   select h.id, h.ini, h.area, h.toks, h.comun, h.con_ficha, i.id is not null, apih_idx.alcance_raro(h.ini, h.area, i.id, i.area), coalesce(i.estado = 'Stand By', false),
          coalesce(i.areas_f, '{}'), i.es_prop, coalesce(lower(btrim(i.lider)), ''),
          apih_idx.busca_de(concat_ws(' ', h.d_desc, h.id, h.dueno, case when not apih_idx.alcance_raro(h.ini, h.area, i.id, i.area) then i.titulo end)),
          h.d_desc, h.cat, h.prob, h.imp, h.mit, h.dueno, h.estado, h.clave
-    from (select (apih_idx.fila_riesgo(q.id, q.area, q.j)).* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Riesgos' offset 0) q where q.j is not null offset 0) h
+    from (select f.* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Riesgos' offset 0) q
+           cross join lateral apih_idx.fila_riesgo(q.id, q.area, q.j) f where q.j is not null offset 0) h
     left join apih_idx.iniciativas i on i.id = h.ini;
+  create index riesgos_toks_idx on apih_idx.riesgos using gin (toks);
+  create index riesgos_busca_idx on apih_idx.riesgos using gin (busca);
   insert into apih_idx.riesgos_duenos select apih_idx.sin_fichas(toks), comun, dueno, count(*) from apih_idx.riesgos where dueno <> '' group by 1, 2, 3;
   insert into apih_idx.riesgos_n select apih_idx.sin_fichas(toks), comun, hay_ini, areas_f, coalesce(es_prop, false), estado, cat, prob, imp, count(*)
     from apih_idx.riesgos where not sb and not raro group by 1, 2, 3, 4, 5, 6, 7, 8, 9;

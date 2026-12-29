@@ -10516,6 +10516,9 @@ revoke all on schema apih_idx from public, anon, authenticated;
 drop function if exists apih_idx.fila_iniciativa(text, text, text, jsonb);
 drop function if exists apih_idx.fila_hito(text, text, jsonb);
 drop table if exists apih_idx.hitos, apih_idx.iniciativas, apih_idx.hitos_resumen;
+do $$ declare r text; begin   -- las cargas de las migraciones siguientes: cada una vuelve a crear la suya (aquí no se ejecuta una versión anterior)
+  for r in select proname::text from pg_proc where pronamespace = to_regnamespace('apih_idx') and proname like 'reconstruir\_%' loop execute format('drop function apih_idx.%I()', r); end loop;
+end $$;
 
 -- Iniciativas (proyectos y propuestas): lo que filtra y autoriza
 create table apih_idx.iniciativas (
@@ -10686,15 +10689,17 @@ $$ declare r text; begin
   lock table public.registros in share row exclusive mode;
   truncate apih_idx.iniciativas, apih_idx.hitos, apih_idx.hitos_resumen;
   insert into apih_idx.iniciativas
-  select (apih_idx.fila_iniciativa(q.id, q.lista, q.area, q.j)).*
+  select f.*
     from (select distinct on (id) id, lista, area, j from (select id, lista, area, apih_idx.json_de(datos) j from public.registros
                                                           where lista in ('APIH_Proyectos', 'APIH_Propuestas') offset 0) x
-           where j is not null order by id, lista collate "C") q;
+           where j is not null order by id, lista collate "C") q
+   cross join lateral apih_idx.fila_iniciativa(q.id, q.lista, q.area, q.j) f;
   drop index if exists apih_idx.hitos_busca_idx;   -- más rápido crearlo al final
   insert into apih_idx.hitos
   select h.id, h.ini, h.area, h.nombre, h.cat, h.cat_k, h.fase, h.fecha, h.fecha_t, h.fecha_real, h.resp, h.resp_t, h.resp_k, h.completado, h.clave,
          apih_idx.busca_de(coalesce(h.nombre #>> '{}', '') || ' ' || coalesce(i.titulo, ''))
-    from (select (apih_idx.fila_hito(q.id, q.area, q.j)).* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Hitos' offset 0) q where q.j is not null offset 0) h
+    from (select f.* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Hitos' offset 0) q
+           cross join lateral apih_idx.fila_hito(q.id, q.area, q.j) f where q.j is not null offset 0) h
     left join apih_idx.iniciativas i on i.id = h.ini;
   create index hitos_busca_idx on apih_idx.hitos using gin (busca);
   insert into apih_idx.hitos_resumen
@@ -10853,6 +10858,7 @@ revoke all on function public.apih_lista_hitos(jsonb, text, int) from public, an
 -- Referencia: api/src/commands/listas.ts (riesgosDeReferencia) del Corporativo.
 -- Cada fila lleva su alcance y lo que hereda de la iniciativa; los conteos se mantienen con las mismas filas.
 -- =====================================================================================
+drop function if exists apih_idx.fila_riesgo(text, text, jsonb);
 drop table if exists apih_idx.riesgos, apih_idx.riesgos_n, apih_idx.riesgos_ini, apih_idx.riesgos_duenos;
 
 create table apih_idx.riesgos (
@@ -10994,13 +11000,17 @@ create or replace function apih_idx.reconstruir_riesgos() returns void language 
 $$ begin
   lock table public.registros in share row exclusive mode;
   truncate apih_idx.riesgos, apih_idx.riesgos_n, apih_idx.riesgos_ini, apih_idx.riesgos_duenos;
+  drop index if exists apih_idx.riesgos_toks_idx, apih_idx.riesgos_busca_idx;
   insert into apih_idx.riesgos
   select h.id, h.ini, h.area, h.toks, h.comun, h.con_ficha, i.id is not null, apih_idx.alcance_raro(h.ini, h.area, i.id, i.area), coalesce(i.estado = 'Stand By', false),
          coalesce(i.areas_f, '{}'), i.es_prop, coalesce(lower(btrim(i.lider)), ''),
          apih_idx.busca_de(concat_ws(' ', h.d_desc, h.id, h.dueno, case when not apih_idx.alcance_raro(h.ini, h.area, i.id, i.area) then i.titulo end)),
          h.d_desc, h.cat, h.prob, h.imp, h.mit, h.dueno, h.estado, h.clave
-    from (select (apih_idx.fila_riesgo(q.id, q.area, q.j)).* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Riesgos' offset 0) q where q.j is not null offset 0) h
+    from (select f.* from (select id, area, apih_idx.json_de(datos) j from public.registros where lista = 'APIH_Riesgos' offset 0) q
+           cross join lateral apih_idx.fila_riesgo(q.id, q.area, q.j) f where q.j is not null offset 0) h
     left join apih_idx.iniciativas i on i.id = h.ini;
+  create index riesgos_toks_idx on apih_idx.riesgos using gin (toks);
+  create index riesgos_busca_idx on apih_idx.riesgos using gin (busca);
   insert into apih_idx.riesgos_duenos select apih_idx.sin_fichas(toks), comun, dueno, count(*) from apih_idx.riesgos where dueno <> '' group by 1, 2, 3;
   insert into apih_idx.riesgos_n select apih_idx.sin_fichas(toks), comun, hay_ini, areas_f, coalesce(es_prop, false), estado, cat, prob, imp, count(*)
     from apih_idx.riesgos where not sb and not raro group by 1, 2, 3, 4, 5, 6, 7, 8, 9;
