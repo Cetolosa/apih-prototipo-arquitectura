@@ -11991,3 +11991,832 @@ begin
   return r;
 end $$;
 revoke all on function public.apih_iniciativas_de(jsonb) from public, anon, authenticated;
+
+-- ===== 20261228002000_resumen_iniciativas.sql =====
+-- =====================================================================================
+-- APIH Prototipo · Resumen por iniciativa mantenido al guardar (base de las lecturas de portafolio, tablero, cronograma, roadmap y calendario).
+-- Mismas columnas y reglas que el Corporativo (api/src/domain/resumen.ts; V019, V020, V025–V030). Las fechas quedan como texto AAAA-MM-DD
+-- tal como se escribieron (apih_idx.dia las convierte sin fallar). La desviación depende del día: se guarda `fc` sin «hoy» y `sube`;
+-- apih_idx.fin_hoy y apih_idx.desv la completan al consultar. Se lee con apih_idx.resumen_desde (hitos con alcance propio).
+-- =====================================================================================
+drop function if exists apih_idx.resumen_visible(text);
+drop function if exists apih_idx.fila_resumen(text, text, text, jsonb, jsonb, text[], text[]);
+drop table if exists apih_idx.resumen, apih_idx.resumen_config;
+
+create table apih_idx.resumen (
+  id            text collate "C" primary key,
+  lista         text not null,
+  titulo_orden  text collate "C" not null,
+  lider         text collate "C" not null,
+  tini          text collate "C" not null,
+  fase          text collate "C" not null,
+  estado        text collate "C" not null,
+  rag           text collate "C" not null,
+  prioridad     text collate "C" not null,
+  categoria     text collate "C" not null,
+  area          text not null,                    -- el texto del contenido (grupo y carril)
+  fase_n int not null, estado_n int not null, rag_n int not null, prio_n int not null,
+  es_prop boolean not null, hecho boolean not null,
+  avance float8 not null, afase float8 not null, avance_reg float8 not null,
+  listos int not null, total_hitos int not null, hitos_r float8 not null,
+  prox_id text, prox_nombre jsonb, prox_fecha jsonb,
+  fc text collate "C",                            -- fin proyectado sin contar el día de hoy
+  sube boolean not null,                          -- viva y con trabajo pendiente: el fin proyectado no puede quedar antes de hoy
+  fin_alt text collate "C" not null,              -- lo que muestran Roadmap y Calendario si no hay fin proyectado
+  fin_plan text collate "C", fin_real text collate "C",
+  inicio text collate "C" not null, fin text collate "C" not null,
+  presupuesto float8 not null, gastado float8 not null, beneficio float8 not null, moneda text not null,
+  cuenta_atraso boolean not null,
+  cap_ini text collate "C", desde text collate "C", act text collate "C", est_rev text collate "C",
+  pun_base float8, pun_f float8[],                -- evaluación: valor, estrategia, esfuerzo, riesgo (nulo: incompleta)
+  con_score boolean not null,
+  prioritaria boolean not null, atencion text not null,
+  base_pres float8 not null, base_ini text collate "C", base_fin text collate "C",
+  deps text[] not null, sin_sponsor boolean not null, sin_bc boolean not null,
+  raro boolean not null,                          -- algún hito con alcance distinto del de la iniciativa
+  busca tsvector not null,                        -- código, nombre, líder, sponsor, proveedor y descripción
+  busca_it tsvector not null                      -- código y nombre (buscador de los filtros)
+);
+create index resumen_titulo_idx on apih_idx.resumen (titulo_orden, id);
+create index resumen_fase_idx on apih_idx.resumen (fase_n, id);
+create index resumen_inicio_idx on apih_idx.resumen (inicio, id);
+create index resumen_raro_idx on apih_idx.resumen (id) where raro;
+create index resumen_prioritaria_idx on apih_idx.resumen (atencion, id) where prioritaria;
+create index resumen_busca_idx on apih_idx.resumen using gin (busca);
+create index resumen_busca_it_idx on apih_idx.resumen using gin (busca_it);
+create table apih_idx.resumen_config (fases text[] not null, fases_prop text[] not null);   -- metodología con la que se calculó
+alter table apih_idx.resumen enable row level security;
+alter table apih_idx.resumen_config enable row level security;
+
+-- fecha como la interpreta la pantalla (un 31 de febrero pasa al mes siguiente): nunca falla
+create or replace function apih_idx.dia(t text) returns date language sql immutable as
+$$ select case when t ~ '^\d{4}-\d{2}-\d{2}' and left(t, 4) >= '0001'
+               then (make_date(left(t, 4)::int, 1, 1) + make_interval(months => substr(t, 6, 2)::int - 1, days => substr(t, 9, 2)::int - 1))::date end $$;
+create or replace function apih_idx.fecha_de(t text) returns text language sql immutable as
+$$ select case when t ~ '^\d{4}-\d{2}-\d{2}' then left(t, 10) end $$;
+create or replace function apih_idx.redondear(x float8) returns float8 language sql immutable as
+$$ select sign(x) * floor(abs(x) + 0.5) $$;
+-- fin proyectado y días de desviación a una fecha
+create or replace function apih_idx.fin_hoy(fc text, sube boolean, hoy text) returns text language sql immutable as
+$$ select case when sube and (fc is null or fc collate "C" < hoy) then hoy else fc end $$;
+create or replace function apih_idx.desv(fc text, sube boolean, fin_plan text, hoy text) returns int language sql immutable as
+$$ select coalesce(greatest(0, apih_idx.dia(apih_idx.fin_hoy(fc, sube, hoy)) - apih_idx.dia(fin_plan)), 0) $$;
+
+-- fracción 0..1 de una fase según sus subfases e hitos (null si no tiene ni unas ni otros)
+create or replace function apih_idx.avance_fase(p_subfases jsonb, hs jsonb, p_fase text) returns float8 language sql immutable as
+$$ with h as (select x ->> 'subfase' sf, coalesce(x ->> 'completado' = 'true', false) c, n from jsonb_array_elements(hs) with ordinality z(x, n) where x ->> 'fase' = p_fase),
+        s as (select e ->> 'id' id, o from jsonb_array_elements(case when jsonb_typeof(p_subfases) = 'array' then p_subfases else '[]'::jsonb end) with ordinality y(e, o) where e ->> 'fase' = p_fase),
+        u as (select 0 g, s.o n, coalesce((select count(*) filter (where h.c)::float8 / nullif(count(*), 0) from h where h.sf = s.id), 0) v from s
+              union all
+              select 1, h.n, case when h.c then 1 else 0 end from h where not exists (select 1 from s where s.id = h.sf))
+   select sum(v order by g, n) / count(*) from u having count(*) > 0 $$;
+
+create or replace function apih_idx.fila_resumen(p_id text, p_lista text, p_area text, j jsonb, hs jsonb, p_fases text[], p_fases_prop text[])
+returns apih_idx.resumen language plpgsql immutable as
+$$
+declare
+  r apih_idx.resumen; estado text := coalesce(j ->> 'estado', ''); fase text := coalesce(j ->> 'fase', ''); prop boolean; hecho boolean; vivo boolean; en_fases boolean;
+  fin_plan text := apih_idx.fecha_de(j ->> 'finPlan'); fc text; ultimo text; manual float8; avance float8; pr float8; listos int; total int; prox jsonb;
+  ff jsonb := case when jsonb_typeof(j -> 'fasesFechas') = 'object' then j -> 'fasesFechas' else '{}'::jsonb end;
+  f text; k int := 0; idx int; pesar boolean := true; w float8 := 0; s float8 := 0; peso float8; u float8; cats text[];
+  sc jsonb := j -> 'score'; pf float8[]; b jsonb := j -> 'base';
+begin
+  prop := p_lista = 'APIH_Propuestas' or coalesce(j ->> 'tipo', '') = 'Propuesta';
+  hecho := case when prop then estado in ('Aprobada', 'Rechazada', 'Retirada') else estado in ('Finalizado', 'Cancelado') end;
+  vivo := not hecho and estado <> 'Stand By';
+  en_fases := coalesce(j ->> 'fase' <> 'Cierre' and j ->> 'fase' = any(p_fases), false);
+  select count(*), count(*) filter (where x ->> 'completado' = 'true'),
+         max(apih_idx.fecha_de(x ->> 'fecha') collate "C") filter (where coalesce(x ->> 'completado', '') <> 'true')
+    into total, listos, ultimo from jsonb_array_elements(hs) x;
+  select x into prox from jsonb_array_elements(hs) x where coalesce(x ->> 'completado', '') <> 'true' and coalesce(x ->> 'fecha', '') <> ''
+   order by (x ->> 'fecha') collate "C", (x ->> 'id') collate "C" limit 1;
+  if estado = 'Finalizado' then fc := coalesce(apih_idx.fecha_de(j ->> 'finReal'), apih_idx.fecha_de(j ->> 'finEst'), fin_plan);
+  else
+    fc := coalesce(apih_idx.fecha_de(j ->> 'finEst'), fin_plan);
+    if ultimo is not null and en_fases and (fc is null or ultimo > fc collate "C") then fc := ultimo; end if;
+  end if;
+
+  manual := case when not prop and jsonb_typeof(j -> 'avanceManual') = 'number' then greatest(0, least(100, apih_idx.redondear((j ->> 'avanceManual')::float8))) end;
+  if prop then avance := public.apih_num(j, 'avance');
+  elsif estado = 'Finalizado' then avance := 100;
+  elsif manual is not null then avance := manual;
+  else   -- avance ponderado por la duración de cada fase
+    idx := array_position(p_fases, j ->> 'fase');
+    foreach f in array p_fases loop if public.apih_fecha_fase_ok(ff -> f) is not true then pesar := false; end if; end loop;
+    foreach f in array p_fases loop
+      k := k + 1;
+      peso := case when pesar then greatest(1, apih_idx.dia(ff -> f ->> 'fin') - apih_idx.dia(ff -> f ->> 'ini') + 1) else 1 end;
+      u := apih_idx.avance_fase(j -> 'subfases', hs, f);
+      if u is null then u := case when idx is not null and k < idx then 1 else 0 end; end if;
+      w := w + peso; s := s + peso * u;
+    end loop;
+    avance := case when w > 0 then apih_idx.redondear(s / w * 100) else 0 end;
+  end if;
+  if j ->> 'fase' = any(case when prop then p_fases_prop else p_fases end) then pr := apih_idx.avance_fase(j -> 'subfases', hs, fase); end if;
+
+  if jsonb_typeof(sc) = 'object' then
+    select array_agg(case when btrim(coalesce(sc ->> c, '')) ~ '^-?(\d{1,9}(\.\d{0,9})?|\.\d{1,9})$' then btrim(sc ->> c)::float8 end order by n) into pf
+      from unnest(array['valor', 'estrategia', 'esfuerzo', 'riesgo']) with ordinality z(c, n);
+    if array_position(pf, null) is not null then pf := null; end if;
+  end if;
+
+  r.id := p_id; r.lista := p_lista;
+  r.titulo_orden := rtrim(left(lower(coalesce(j ->> 'titulo', '')), 400), E' \t\n\r');
+  r.lider := coalesce(j ->> 'lider', ''); r.tini := coalesce(j ->> 'tipoIni', ''); r.fase := fase; r.estado := estado; r.rag := coalesce(j ->> 'rag', '');
+  r.prioridad := coalesce(j ->> 'prioridad', ''); r.categoria := coalesce(j ->> 'categoria', ''); r.area := coalesce(j ->> 'area', '');
+  -- los catálogos ordenan las columnas de la tabla (la fase además es la columna del tablero)
+  r.fase_n := coalesce(array_position(array['Recepción', 'Evaluación', 'Caso de Negocio', 'Aprobación', 'Planificación', 'Ejecución', 'Transición', 'Cierre'], j ->> 'fase'), 0) - 1;
+  cats := array['En curso', 'Pausado', 'Stand By', 'Finalizado', 'Cancelado', 'Vigente', 'En espera', 'Stand By', 'Aprobada', 'Rechazada', 'Retirada'];
+  r.estado_n := coalesce(array_position(cats, j ->> 'estado'), 0) - 1;
+  r.rag_n := coalesce(array_position(array['Verde', 'Ámbar', 'Rojo'], j ->> 'rag'), 0) - 1;
+  r.prio_n := coalesce(array_position(array['Alta', 'Media', 'Baja'], j ->> 'prioridad'), 0) - 1;
+  r.es_prop := prop; r.hecho := hecho; r.avance := avance; r.afase := case when pr is null then apih_idx.redondear(avance) else apih_idx.redondear(pr * 100) end;
+  r.avance_reg := public.apih_num(j, 'avance');
+  r.listos := listos; r.total_hitos := total; r.hitos_r := case when total > 0 then listos::float8 / total else -1 end;
+  if prox is not null then r.prox_id := prox ->> 'id'; r.prox_nombre := coalesce(nullif(prox -> 'nombre', 'null'), '""'); r.prox_fecha := prox -> 'fecha'; end if;
+  r.fc := fc; r.sube := estado <> 'Finalizado' and vivo and en_fases and public.apih_num(j, 'avance') < 100;
+  r.fin_alt := left(coalesce(nullif(j ->> 'finEst', ''), j ->> 'finPlan', ''), 10);
+  r.fin_plan := fin_plan; r.fin_real := apih_idx.fecha_de(j ->> 'finReal');
+  r.inicio := coalesce(j ->> 'inicioPlan', ''); r.fin := coalesce(j ->> 'finPlan', '');
+  r.presupuesto := public.apih_num(j, 'presupuesto'); r.gastado := public.apih_num(j, 'gastado'); r.beneficio := public.apih_num(j, 'beneficio');
+  r.moneda := case when j ->> 'moneda' in ('CLP', 'USD', 'UF') then j ->> 'moneda' else 'CLP' end;
+  r.cuenta_atraso := vivo and en_fases;
+  r.cap_ini := coalesce(apih_idx.fecha_de(j ->> 'inicioPlan'), apih_idx.fecha_de(j ->> 'inicioReal'), apih_idx.fecha_de(j ->> 'creada'));
+  r.desde := coalesce(apih_idx.fecha_de(j ->> 'faseDesde'), apih_idx.fecha_de(j ->> 'actualizada'), apih_idx.fecha_de(j ->> 'creada'));
+  r.act := case when public.apih_vacio(j, 'actualizada') then null else coalesce(apih_idx.fecha_de(j ->> 'actualizada'), '9999-12-31') end;
+  r.est_rev := case when public.apih_vacio(j, 'estadoRev') then null else apih_idx.fecha_de(j ->> 'estadoRev') end;
+  r.pun_f := pf; r.pun_base := pf[1] * 30 + pf[2] * 25 + (6 - pf[3]) * 15 + (6 - pf[4]) * 5; r.con_score := coalesce(jsonb_typeof(sc) = 'object', false);
+  r.prioritaria := coalesce(j -> 'prioritaria' = 'true'::jsonb, false); r.atencion := left(coalesce(j ->> 'atencion', ''), 200);
+  r.base_pres := 0;
+  if jsonb_typeof(b) = 'object' and public.apih_num(b, 'pres') > 0 and not public.apih_vacio(b, 'inicio') and not public.apih_vacio(b, 'fin') then
+    r.base_pres := public.apih_num(b, 'pres'); r.base_ini := apih_idx.fecha_de(b ->> 'inicio'); r.base_fin := apih_idx.fecha_de(b ->> 'fin');
+  end if;
+  r.deps := case when jsonb_typeof(j -> 'deps') = 'array' then array(select d #>> '{}' from jsonb_array_elements(j -> 'deps') d) else '{}' end;
+  r.sin_sponsor := public.apih_vacio(j, 'sponsor'); r.sin_bc := public.apih_vacio(j, 'bc');
+  r.raro := exists (select 1 from jsonb_array_elements(hs) x where x ->> '_a' is distinct from p_area);
+  r.busca := apih_idx.busca_de(concat_ws(' ', p_id, j ->> 'titulo', j ->> 'lider', j ->> 'sponsor', j ->> 'proveedor', j ->> 'desc'));
+  r.busca_it := apih_idx.busca_de(concat_ws(' ', p_id, j ->> 'titulo'));
+  return r;
+end $$;
+
+-- lo que la fila necesita de un hito (más su código y alcance)
+create or replace function apih_idx.hito_res(p_id text, p_area text, j jsonb) returns jsonb language sql immutable as
+$$ select jsonb_build_object('id', p_id, '_a', p_area, 'fase', j -> 'fase', 'subfase', j -> 'subfase', 'completado', j -> 'completado', 'fecha', j -> 'fecha', 'nombre', j -> 'nombre') $$;
+
+-- la fila calculada solo con los hitos que ve quien llama (el avance usa todos, como la referencia)
+create or replace function apih_idx.resumen_visible(p_id text) returns apih_idx.resumen language plpgsql stable security definer set search_path = public as
+$$
+declare t apih_idx.resumen; v apih_idx.resumen; i apih_idx.iniciativas; rg record; hs jsonb; vis jsonb; fases text[]; fases_prop text[];
+begin
+  select * into t from apih_idx.resumen where id = p_id;
+  select * into i from apih_idx.iniciativas where id = p_id;
+  select lista, apih_idx.json_de(datos) j into rg from public.registros where lista = t.lista and id = p_id;
+  select c.fases, c.fases_prop into fases, fases_prop from apih_idx.resumen_config c;
+  select coalesce(jsonb_agg(apih_idx.hito_res(x.id, x.area, apih_idx.json_de(x.datos)) order by x.id), '[]'),
+         coalesce(jsonb_agg(apih_idx.hito_res(x.id, x.area, apih_idx.json_de(x.datos)) order by x.id) filter (where x.area is not distinct from i.area or public.apih_ve_area(x.area)), '[]')
+    into hs, vis
+    from apih_idx.hitos h join public.registros x on x.lista = 'APIH_Hitos' and x.id = h.id where h.ini = p_id;
+  v := apih_idx.fila_resumen(p_id, rg.lista, i.area, rg.j, vis, fases, fases_prop);
+  t.listos := v.listos; t.total_hitos := v.total_hitos; t.hitos_r := v.hitos_r; t.prox_id := v.prox_id; t.prox_nombre := v.prox_nombre; t.prox_fecha := v.prox_fecha; t.fc := v.fc;
+  return t;
+end $$;
+
+-- de dónde leer el resumen: las iniciativas con hitos de alcance propio se recalculan para quien no administra
+create or replace function apih_idx.resumen_desde(p_admin boolean) returns text language sql immutable as
+$$ select case when p_admin then 'apih_idx.resumen' else
+  '(select * from apih_idx.resumen where not raro union all select v.* from apih_idx.resumen y cross join lateral apih_idx.resumen_visible(y.id) v where y.raro)' end $$;
+
+create or replace function apih_idx.anotar_resumen(p_id text) returns void language plpgsql security definer set search_path = public as
+$$ declare i apih_idx.iniciativas; rg record; f apih_idx.resumen; hs jsonb; fases text[]; fases_prop text[];
+begin
+  perform pg_advisory_xact_lock(hashtextextended('apih_idx.resumen:' || p_id, 0));   -- dos hitos de la misma iniciativa a la vez
+  delete from apih_idx.resumen where id = p_id;
+  select * into i from apih_idx.iniciativas where id = p_id;
+  if i.id is null then return; end if;
+  select lista, apih_idx.json_de(datos) j into rg from public.registros
+   where lista in ('APIH_Propuestas', 'APIH_Proyectos') and id = p_id and apih_idx.json_de(datos) is not null order by lista collate "C" limit 1;
+  if rg.j is null then return; end if;
+  select c.fases, c.fases_prop into fases, fases_prop from apih_idx.resumen_config c;
+  select coalesce(jsonb_agg(apih_idx.hito_res(x.id, x.area, apih_idx.json_de(x.datos)) order by x.id), '[]') into hs
+    from apih_idx.hitos h join public.registros x on x.lista = 'APIH_Hitos' and x.id = h.id where h.ini = p_id;
+  f := apih_idx.fila_resumen(p_id, rg.lista, i.area, rg.j, hs, fases, fases_prop);
+  insert into apih_idx.resumen select (f).*;
+end $$;
+
+-- Carga completa (primera vez, al cambiar la metodología o después de cargar datos con los disparadores apagados).
+create or replace function apih_idx.reconstruir_resumen() returns void language plpgsql security definer set search_path = public as
+$$ begin
+  lock table public.registros in share row exclusive mode;
+  truncate apih_idx.resumen, apih_idx.resumen_config;
+  insert into apih_idx.resumen_config select public.apih_fases(false), public.apih_fases(true);
+  drop index if exists apih_idx.resumen_busca_idx, apih_idx.resumen_busca_it_idx;
+  insert into apih_idx.resumen
+  with q as (select distinct on (id) id, lista, j from (select id, lista, apih_idx.json_de(datos) j from public.registros
+                                                          where lista in ('APIH_Proyectos', 'APIH_Propuestas') offset 0) x where j is not null order by id, lista collate "C"),
+       hs as (select h.ini, jsonb_agg(apih_idx.hito_res(x.id, x.area, apih_idx.json_de(x.datos)) order by x.id) a
+                from apih_idx.hitos h join public.registros x on x.lista = 'APIH_Hitos' and x.id = h.id group by h.ini)
+  select f.*
+    from q join apih_idx.iniciativas i on i.id = q.id left join hs on hs.ini = q.id cross join apih_idx.resumen_config c
+   cross join lateral apih_idx.fila_resumen(q.id, q.lista, i.area, q.j, coalesce(hs.a, '[]'), c.fases, c.fases_prop) f;
+  create index resumen_busca_idx on apih_idx.resumen using gin (busca);
+  create index resumen_busca_it_idx on apih_idx.resumen using gin (busca_it);
+  analyze apih_idx.resumen;
+end $$;
+
+-- Corre después de apih_idx_escribir (orden alfabético), así las tablas de iniciativas e hitos ya están al día.
+create or replace function apih_idx.al_escribir_resumen() returns trigger language plpgsql security definer set search_path = public as
+$$
+declare ids text[] := '{}'; v text; cambio boolean := true;
+begin
+  if tg_op = 'UPDATE' then cambio := (new.lista, new.id) is distinct from (old.lista, old.id) or new.datos <> old.datos or new.area is distinct from old.area; end if;
+  if not cambio then return null; end if;
+  if tg_op <> 'INSERT' then
+    if old.lista in ('APIH_Proyectos', 'APIH_Propuestas') then ids := ids || old.id;
+    elsif old.lista = 'APIH_Hitos' then ids := ids || (apih_idx.json_de(old.datos) ->> 'ini'); end if;
+  end if;
+  if tg_op <> 'DELETE' then
+    if new.lista in ('APIH_Proyectos', 'APIH_Propuestas') then ids := ids || new.id;
+    elsif new.lista = 'APIH_Hitos' then ids := ids || (apih_idx.json_de(new.datos) ->> 'ini'); end if;
+  end if;
+  for v in select distinct x from unnest(ids) x where x is not null order by 1 loop perform apih_idx.anotar_resumen(v); end loop;
+  if (tg_op <> 'INSERT' and old.lista = 'APIH_Config' and old.id like 'cfg%') or (tg_op <> 'DELETE' and new.lista = 'APIH_Config' and new.id like 'cfg%') then
+    begin   -- una configuración partida en trozos no se puede leer hasta escribir el último
+      cambio := exists (select 1 from apih_idx.resumen_config c where c.fases is distinct from public.apih_fases(false) or c.fases_prop is distinct from public.apih_fases(true));
+    exception when others then cambio := false; end;
+    if cambio then perform apih_idx.reconstruir_resumen(); end if;
+  end if;
+  return null;
+end $$;
+
+create or replace function apih_idx.vaciar_resumen() returns trigger language plpgsql security definer set search_path = public as
+$$ begin truncate apih_idx.resumen; return null; end $$;
+
+drop trigger if exists apih_idx_resumen on public.registros;
+create trigger apih_idx_resumen after insert or update or delete on public.registros for each row execute function apih_idx.al_escribir_resumen();
+drop trigger if exists apih_idx_resumen_vaciar on public.registros;
+create trigger apih_idx_resumen_vaciar after truncate on public.registros for each statement execute function apih_idx.vaciar_resumen();
+
+revoke all on all tables in schema apih_idx from public, anon, authenticated;
+revoke all on all functions in schema apih_idx from public, anon, authenticated;
+select apih_idx.reconstruir_resumen();
+
+-- ===== 20261228002100_lectura_iniciativas.sql =====
+-- =====================================================================================
+-- APIH Prototipo · Lectura para un millón (B1): apih_lista_iniciativas (buscador de los filtros). Sin exponer.
+-- Referencia: api/src/commands/listas.ts (listaIniciativas) del Corporativo.
+-- =====================================================================================
+
+-- quién llama y la condición que limita las iniciativas (alias i): $1 = fichas de sus proyectos, $2 = sus áreas
+create or replace function apih_idx.alcance_ini(p public.perfiles) returns text language sql stable security definer set search_path = public as
+$$ select case when p.rol = 'admin' then 'true'
+               when public.apih_restringido(p) then '(i.toks && $1 or not i.con_ficha)'
+               when p.app_rol = 'Responsable' or p.ve_todo then 'true'
+               else '(i.comun or i.toks && $2)' end $$;
+-- las palabras escritas (hasta 6), como consulta de prefijos; null si no hay
+create or replace function apih_idx.consulta(p_q text) returns tsquery language sql immutable as
+$$ select string_agg('''' || w || ''':*', ' & ')::tsquery from (
+     select w from unnest(apih_idx.en_orden(p_q)) with ordinality z(w, o) group by w order by min(o) limit 6) y $$;
+create or replace function apih_idx.texto(f jsonb, k text) returns text language sql immutable as
+$$ select case when jsonb_typeof(f -> k) = 'string' then f ->> k else '' end $$;
+revoke all on all functions in schema apih_idx from public, anon, authenticated;
+
+create or replace function public.apih_lista_iniciativas(p_filtros jsonb default '{}'::jsonb, p_cursor text default null, p_limite int default null)
+returns jsonb language plpgsql stable security definer set search_path = public as
+$$
+declare
+  f jsonb := case when jsonb_typeof(p_filtros) = 'object' then p_filtros else '{}'::jsonb end;
+  lim int := least(200, greatest(1, coalesce(nullif(p_limite, 0), 20)));
+  p public.perfiles; s_area text; s_tipo text; s_persona text; tsq tsquery; w text[]; desde text := 'from apih_idx.iniciativas i where ';
+  filas jsonb; n int; ultima text; total bigint;
+begin
+  select * into p from public.perfiles x where x.email = public.apih_email() and x.activo;
+  if p.email is null then return '{"filas":[],"cursor":null,"total":0}'::jsonb; end if;
+  s_area := apih_idx.texto(f, 'area'); if s_area = 'Todas' then s_area := ''; end if;
+  s_tipo := apih_idx.texto(f, 'tipo'); s_persona := apih_idx.texto(f, 'persona'); tsq := apih_idx.consulta(apih_idx.texto(f, 'q'));
+  w := array[apih_idx.alcance_ini(p)];
+  if f -> 'sb' is distinct from 'true'::jsonb then w := w || 'i.estado is distinct from ''Stand By'''::text; end if;
+  if s_area <> '' then w := w || '$3 = any(i.areas_f)'::text; end if;
+  if s_tipo in ('prj', 'prop') then w := w || format('i.es_prop = %L::boolean', s_tipo = 'prop'); end if;
+  if s_persona <> '' then w := w || 'i.lider_k = left($4, 300) and i.lider = $4'::text; end if;
+  if tsq is not null then
+    desde := 'from apih_idx.iniciativas i join apih_idx.resumen r on r.id = i.id where ';
+    w := w || format('r.busca_it @@ %L::tsquery', tsq);
+  end if;
+  execute 'select count(*), coalesce(jsonb_agg(jsonb_build_object(''id'', q.id, ''titulo'', q.titulo, ''prop'', q.es_prop) order by q.id), ''[]'')
+             from (select i.id, i.titulo, i.es_prop ' || desde || array_to_string(w || case when coalesce(p_cursor, '') <> '' then array['i.id > $5'] else '{}'::text[] end, ' and ')
+          || ' order by i.id limit ' || (lim + 1) || ') q'
+    into n, filas using public.apih_tok(p.proyectos), p.areas, s_area, s_persona, p_cursor;
+  if n > lim then filas := filas - lim; ultima := filas -> (lim - 1) ->> 'id'; end if;
+  execute 'select count(*) from (select 1 ' || desde || array_to_string(w, ' and ') || case when tsq is not null then ' limit 10001' else '' end || ') q'
+    into total using public.apih_tok(p.proyectos), p.areas, s_area, s_persona, p_cursor;
+  return jsonb_build_object('filas', filas, 'cursor', ultima)
+       || case when tsq is not null and total > 10000 then '{"total":10000,"totalMinimo":true}'::jsonb else jsonb_build_object('total', total) end;
+end $$;
+revoke all on function public.apih_lista_iniciativas(jsonb, text, int) from public, anon, authenticated;
+
+-- ===== 20261228002200_lectura_portafolio.sql =====
+-- =====================================================================================
+-- APIH Prototipo · Lectura para un millón (B2): apih_lista_portafolio (tabla de Iniciativas, con agrupación, puntaje y días en fase). Sin exponer.
+-- Referencia: api/src/commands/listaPortafolio.ts (listaPortafolio) del Corporativo.
+-- =====================================================================================
+
+-- ¿quien llama ve este campo de monto?
+create or replace function apih_idx.ve_monto(p public.perfiles, p_clave text) returns boolean language sql stable security definer set search_path = public as
+$$ select p.rol = 'admin' or p.ve_montos or not exists (select 1 from public.claves_monto where clave = p_clave) $$;
+create or replace function apih_idx.sin_montos(p_datos text, p_lista text, p public.perfiles) returns jsonb language sql stable security definer set search_path = public as
+$$ select substr(case when p.rol = 'admin' or p.ve_montos then p_datos else public.apih_datos_sin_montos(p_lista, p_datos) end, 4)::jsonb $$;
+-- los códigos del filtro por persona (null: no viene)
+create or replace function apih_idx.inis_de(f jsonb) returns text[] language plpgsql immutable as
+$$ begin
+  if jsonb_typeof(f -> 'inis') is distinct from 'array' then return null; end if;
+  if jsonb_array_length(f -> 'inis') > 5000 or exists (select 1 from jsonb_array_elements(f -> 'inis') x where jsonb_typeof(x) <> 'string' or length(x #>> '{}') > 100) then
+    raise exception 'APIH: filtro de iniciativas no válido' using errcode = '22023';
+  end if;
+  return array(select jsonb_array_elements_text(f -> 'inis'));
+end $$;
+create or replace function apih_idx.cursor_de(p_cursor text) returns jsonb language plpgsql immutable as
+$$ declare j jsonb; begin
+  if coalesce(p_cursor, '') = '' then return null; end if;
+  j := p_cursor::jsonb; return case when jsonb_typeof(j) = 'array' then j end;
+exception when others then return null; end $$;
+-- como JSON.stringify de la pantalla (sin espacios)
+create or replace function apih_idx.cursor_a(variadic p jsonb[]) returns text language sql immutable as
+$$ select '[' || string_agg(coalesce(x::text, 'null'), ',' order by o) || ']' from unnest(p) with ordinality z(x, o) $$;
+-- tolerancia propia de quien lidera (nombre en minúsculas → valor), salvo que la organización la haya fijado
+create or replace function apih_idx.umbrales(p_k text) returns jsonb language plpgsql stable security definer set search_path = public as
+$$ declare org numeric := public.apih_cfg_num(p_k); begin
+  if coalesce(public.apih_cfg() #>> array['fijos', p_k], '') not in ('', '0', 'false') then return '{}'::jsonb; end if;
+  return (select coalesce(jsonb_object_agg(z.lider, z.v), '{}') from (
+    select distinct on (lower(btrim(pe.nombre))) lower(btrim(pe.nombre)) lider, apih_idx.json_de(r.datos) #> array['v', 'cfg', p_k] v
+      from public.perfiles pe left join public.registros r on r.lista = 'APIH_Config' and r.id = 'cfgU:' || pe.email
+     where btrim(coalesce(pe.nombre, '')) <> '' order by lower(btrim(pe.nombre)), pe.email) z
+   where jsonb_typeof(z.v) = 'number' and (z.v #>> '{}')::numeric <> org);
+end $$;
+revoke all on all functions in schema apih_idx from public, anon, authenticated;
+
+create or replace function public.apih_lista_portafolio(p_filtros jsonb default '{}'::jsonb, p_cursor text default null, p_limite int default null)
+returns jsonb language plpgsql stable security definer set search_path = public as
+$$
+declare
+  f jsonb := case when jsonb_typeof(p_filtros) = 'object' then p_filtros else '{}'::jsonb end;
+  lim int := least(200, greatest(1, coalesce(nullif(p_limite, 0), 100)));
+  p public.perfiles; hoy text; s_area text; s_tipo text; s_orden text; s_grupo text; dir int; inis text[]; tsq tsquery; cur jsonb; ve_pres boolean; ve_gas boolean; ve_ben boolean;
+  uni text[]; tab text[]; desde text; col text; grupo text := ''; numerico boolean; k record; despues text; cargas text := ''; cap numeric; tol jsonb; org numeric;
+  filas jsonb; n int; ultima text; universo jsonb; totales jsonb; total bigint; grupos jsonb;
+begin
+  select * into p from public.perfiles x where x.email = public.apih_email() and x.activo;
+  if p.email is null then
+    return '{"filas":[],"cursor":null,"total":0,"universo":{"proyectos":0,"propuestas":0,"responsables":[]},"totales":{"presupuesto":{},"gastado":{},"beneficio":{},"avance":0,"atrasados":0}}'::jsonb;
+  end if;
+  hoy := public.apih_hoy()::text; inis := apih_idx.inis_de(f);
+  s_area := apih_idx.texto(f, 'area'); if s_area = 'Todas' then s_area := ''; end if;
+  s_tipo := apih_idx.texto(f, 'tipo'); tsq := apih_idx.consulta(apih_idx.texto(f, 'q'));
+  s_orden := apih_idx.texto(f, 'orden');
+  if s_orden not in ('id', 'titulo', 'lider', 'fase', 'estado', 'rag', 'prioridad', 'avance', 'afase', 'desv', 'hitosn', 'inicioPlan', 'finPlan', 'presupuesto', 'score', 'dfase') then s_orden := 'id'; end if;
+  dir := case when f ->> 'dir' ~ '^\s*-1(\.0*)?\s*$' then -1 else 1 end;
+  s_grupo := apih_idx.texto(f, 'group');
+  if s_grupo = 'area' then grupo := 'left(r.area, 400)'; elsif s_grupo = 'fase' then grupo := 'left(r.fase, 100)'; elsif s_grupo = 'rag' then grupo := 'left(r.rag, 40)';
+  elsif s_grupo = 'lider' then grupo := 'left(r.lider, 200)'; elsif s_grupo = 'prioridad' then grupo := 'left(r.prioridad, 40)';
+  elsif s_grupo = 'categoria' then grupo := 'left(r.categoria, 100)'; elsif s_grupo = 'estado' then grupo := 'left(r.estado, 40)'; end if;
+  ve_pres := apih_idx.ve_monto(p, 'presupuesto'); ve_gas := apih_idx.ve_monto(p, 'gastado'); ve_ben := apih_idx.ve_monto(p, 'beneficio');
+
+  -- universo: lo visible y el filtro global de área y persona; el resto solo acota la tabla
+  uni := array[apih_idx.alcance_ini(p)];
+  if s_area <> '' then uni := uni || '$3 = any(i.areas_f)'::text; end if;
+  if inis is not null then uni := uni || 'r.id = any($4)'::text; end if;
+  tab := uni;
+  if s_tipo in ('prj', 'prop') then tab := tab || format('r.es_prop = %L::boolean', s_tipo = 'prop'); end if;
+  for k in select * from (values ('fase', 'fase'), ('estado', 'estado'), ('rag', 'rag'), ('tini', 'tini'), ('prio', 'prioridad'), ('resp', 'lider')) v(filtro, columna) loop
+    if apih_idx.texto(f, k.filtro) <> '' then tab := tab || format('r.%I = %L', k.columna, apih_idx.texto(f, k.filtro)); end if;
+  end loop;
+  if f -> 'hideDone' = 'true'::jsonb then tab := tab || 'not r.hecho'::text; end if;
+  if tsq is not null then tab := tab || format('r.busca @@ %L::tsquery', tsq); end if;
+  desde := 'from ' || apih_idx.resumen_desde(p.rol = 'admin') || ' r join apih_idx.iniciativas i on i.id = r.id ';
+
+  col := case s_orden when 'id' then 'r.id' when 'titulo' then 'r.titulo_orden' when 'lider' then 'r.lider' when 'fase' then 'r.fase_n' when 'estado' then 'r.estado_n'
+    when 'rag' then 'r.rag_n' when 'prioridad' then 'r.prio_n' when 'avance' then 'r.avance' when 'afase' then 'r.afase' when 'desv' then 'apih_idx.desv(r.fc, r.sube, r.fin_plan, $5)'
+    when 'hitosn' then 'r.hitos_r' when 'inicioPlan' then 'r.inicio' when 'finPlan' then 'r.fin' when 'presupuesto' then case when ve_pres then 'r.presupuesto' else '0' end
+    when 'dfase' then 'coalesce($5::date - apih_idx.dia(r.desde), 0)' end;
+  if s_orden = 'score' then   -- quien ya lleva proyectos suma menos; el retorno, solo si se ven los montos
+    cap := greatest(1, round(public.apih_cfg_num('capacidadMax')));
+    cargas := ' left join (select r.lider, count(*) n from apih_idx.resumen r join apih_idx.iniciativas i on i.id = r.id where ' || uni[1]
+           || ' and not r.es_prop and r.lider <> '''' and i.estado not in (''Finalizado'', ''Cancelado'', ''Stand By'') group by r.lider) l on l.lider = r.lider ';
+    col := format($c$case when not r.es_prop or not r.con_score or r.pun_f is null then 0 else apih_idx.redondear((r.pun_f[1] * 30 + r.pun_f[2] * 25
+        + %s * 15 + (6 - r.pun_f[3]) * 15 + (case when r.lider = '' then 0 else greatest(0, least(1, 1 - coalesce(l.n, 0)::float8 / %s)) * 5 end) * 10 + (6 - r.pun_f[4]) * 5) / 5) end$c$,
+      case when ve_pres then format('(case when r.presupuesto > 0 then greatest(0, least(1, ((%s - r.presupuesto) / r.presupuesto) * 100 / 200)) * 5 else 0 end)', case when ve_ben then 'r.beneficio' else '0' end)
+           else '0' end, cap);
+  end if;
+  numerico := s_orden not in ('id', 'titulo', 'lider', 'inicioPlan', 'finPlan');
+  col := case when numerico then '(' || col || ')::float8' else col end;
+
+  cur := apih_idx.cursor_de(p_cursor);
+  if cur is not null and (jsonb_array_length(cur) <> case when grupo <> '' then 3 else 2 end or jsonb_typeof(cur -> 0) <> case when numerico then 'number' else 'string' end) then cur := null; end if;
+  if cur is not null then
+    despues := format('(%s %s $6%s or (%s = $6%s and r.id > $7))', col, case when dir = 1 then '>' else '<' end, case when numerico then '::float8' else '' end, col, case when numerico then '::float8' else '' end);
+    if grupo <> '' then despues := format('(%s > $8 collate "C" or (%s = $8 and %s))', grupo, grupo, despues); end if;
+  end if;
+
+  execute 'select count(*), coalesce(jsonb_agg(jsonb_build_object(''id'', q.id, ''lista'', q.lista, ''v'', q.v, ''g'', q.g, ''avance'', q.avance, ''desv'', q.desv, ''afase'', q.afase,
+             ''listos'', q.listos, ''total'', q.total_hitos, ''proximo'', case when q.prox_id is not null then jsonb_build_object(''id'', q.prox_id, ''nombre'', q.prox_nombre, ''fecha'', q.prox_fecha) end)
+             order by q.o), ''[]'')
+           from (select *, row_number() over () o from (select r.id, r.lista, r.avance, r.afase, apih_idx.desv(r.fc, r.sube, r.fin_plan, $5) desv, r.listos, r.total_hitos, r.prox_id, r.prox_nombre, r.prox_fecha, '
+          || col || ' v, ' || case when grupo <> '' then grupo else '''''' end || ' g ' || desde || cargas || 'where ' || array_to_string(tab || case when despues is not null then array[despues] else '{}'::text[] end, ' and ')
+          || ' order by ' || case when grupo <> '' then grupo || ' collate "C", ' else '' end || col || case when dir = 1 then '' else ' desc' end || ', r.id limit ' || (lim + 1) || ') s) q'
+    into n, filas using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, cur ->> 0, cur ->> 1, cur ->> 2;
+  if n > lim then
+    filas := filas - lim;
+    ultima := case when grupo <> '' then apih_idx.cursor_a(filas -> (lim - 1) -> 'v', filas -> (lim - 1) -> 'id', filas -> (lim - 1) -> 'g')
+                   else apih_idx.cursor_a(filas -> (lim - 1) -> 'v', filas -> (lim - 1) -> 'id') end;
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id', e ->> 'id', 'registro', apih_idx.sin_montos(x.datos, x.lista, p), 'calc', jsonb_build_object('avance', e -> 'avance', 'desv', e -> 'desv'),
+           'hitos', jsonb_build_object('listos', e -> 'listos', 'total', e -> 'total', 'proximo', e -> 'proximo'), 'afase', e -> 'afase')
+           || case when grupo <> '' then jsonb_build_object('grupo', e -> 'g') else '{}'::jsonb end order by o), '[]')
+    into filas
+    from jsonb_array_elements(filas) with ordinality z(e, o) join public.registros x on x.lista = z.e ->> 'lista' and x.id = z.e ->> 'id';
+
+  execute 'select jsonb_build_object(''proyectos'', count(*) filter (where not r.es_prop), ''propuestas'', count(*) filter (where r.es_prop),
+             ''responsables'', coalesce(to_jsonb(array_agg(distinct r.lider order by r.lider) filter (where r.lider <> '''')), ''[]'')) '
+          || desde || 'where ' || array_to_string(uni, ' and ')
+    into universo using public.apih_tok(p.proyectos), p.areas, s_area, inis;
+
+  -- el pie: montos por moneda, avance promedio de proyectos y atrasados según la tolerancia de quien lidera
+  tol := apih_idx.umbrales('tolDesv'); org := public.apih_cfg_num('tolDesv');
+  execute 'with t as materialized (select r.id, r.es_prop, r.moneda, r.presupuesto, r.gastado, r.beneficio, r.avance,
+             (not r.es_prop and r.cuenta_atraso and apih_idx.desv(r.fc, r.sube, r.fin_plan, $5) > coalesce(($6 ->> lower(btrim(r.lider)))::numeric, $7)) atrasado ' || desde || 'where ' || array_to_string(tab, ' and ') || '),
+           m as (select moneda, sum(presupuesto order by id) filter (where presupuesto <> 0) p, sum(gastado order by id) filter (where gastado <> 0 and not es_prop) g,
+                        sum(beneficio order by id) filter (where beneficio <> 0) b from t group by moneda)
+           select (select count(*) from t), jsonb_build_object(
+             ''presupuesto'', coalesce((select jsonb_object_agg(moneda, p) filter (where p is not null and $8) from m), ''{}''),
+             ''gastado'', coalesce((select jsonb_object_agg(moneda, g) filter (where g is not null and $9) from m), ''{}''),
+             ''beneficio'', coalesce((select jsonb_object_agg(moneda, b) filter (where b is not null and $10) from m), ''{}''),
+             ''avance'', coalesce((select apih_idx.redondear(sum(avance order by id) / count(*) * 100) / 100 from t where not es_prop), 0),
+             ''atrasados'', (select count(*) from t where atrasado))'
+    into total, totales using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, tol, org, ve_pres, ve_gas, ve_ben;
+
+  if grupo <> '' then
+    execute 'with t as materialized (select r.id, ' || grupo || ' g, r.moneda, r.presupuesto, r.avance_reg ' || desde || 'where ' || array_to_string(tab, ' and ') || '),
+             c as (select g, count(*) n, sum(avance_reg order by id) / count(*) avance from t group by g),
+             m as (select g, jsonb_object_agg(moneda, p) p from (select g, moneda, sum(presupuesto order by id) p from t where presupuesto <> 0 and $5 group by g, moneda) y group by g)
+             select coalesce(jsonb_agg(jsonb_build_object(''g'', c.g, ''n'', c.n, ''presupuesto'', coalesce(m.p, ''{}''), ''avance'', c.avance) order by c.g collate "C"), ''[]'')
+               from c left join m using (g)'
+      into grupos using public.apih_tok(p.proyectos), p.areas, s_area, inis, ve_pres;
+  end if;
+
+  return jsonb_build_object('filas', filas, 'cursor', ultima, 'total', total, 'universo', universo, 'totales', totales)
+       || case when grupo <> '' then jsonb_build_object('grupos', grupos) else '{}'::jsonb end;
+end $$;
+revoke all on function public.apih_lista_portafolio(jsonb, text, int) from public, anon, authenticated;
+
+-- ===== 20261228002300_lectura_tablero.sql =====
+-- =====================================================================================
+-- APIH Prototipo · Lectura para un millón (B3): apih_lista_tablero (tarjetas por fase). Sin exponer.
+-- Referencia: api/src/commands/listaPortafolio.ts (listaTablero) del Corporativo.
+-- =====================================================================================
+create or replace function public.apih_lista_tablero(p_filtros jsonb default '{}'::jsonb, p_cursor text default null, p_limite int default null)
+returns jsonb language plpgsql stable security definer set search_path = public as
+$$
+declare
+  f jsonb := case when jsonb_typeof(p_filtros) = 'object' then p_filtros else '{}'::jsonb end;
+  fases text[] := array['Recepción', 'Evaluación', 'Caso de Negocio', 'Aprobación', 'Planificación', 'Ejecución', 'Transición', 'Cierre'];
+  p public.perfiles; s_area text; s_tipo text; inis text[]; tsq tsquery; w text[]; desde text; limites int[] := '{}'; x text; v text;
+  columnas jsonb; total bigint; propuestas bigint; filas jsonb;
+begin
+  select * into p from public.perfiles z where z.email = public.apih_email() and z.activo;
+  if p.email is null then return '{"filas":[],"cursor":null,"total":0,"propuestas":0,"columnas":{}}'::jsonb; end if;
+  s_area := apih_idx.texto(f, 'area'); if s_area = 'Todas' then s_area := ''; end if;
+  s_tipo := apih_idx.texto(f, 'tipo'); tsq := apih_idx.consulta(apih_idx.texto(f, 'q')); inis := apih_idx.inis_de(f);
+  foreach x in array fases loop
+    v := case when jsonb_typeof(f -> 'limites' -> x) in ('number', 'string') then f -> 'limites' ->> x end;
+    limites := limites || least(500, greatest(1, coalesce(nullif(case when v ~ '^\s*-?\d{1,9}(\.\d+)?\s*$' then trunc(v::numeric)::int end, 0), 50)));
+  end loop;
+
+  w := array[apih_idx.alcance_ini(p), 'r.estado <> ''Stand By'''];
+  if s_area <> '' then w := w || '$3 = any(i.areas_f)'::text; end if;
+  if inis is not null then w := w || 'r.id = any($4)'::text; end if;
+  if s_tipo in ('prj', 'prop') then w := w || format('r.es_prop = %L::boolean', s_tipo = 'prop'); end if;
+  if apih_idx.texto(f, 'resp') <> '' then w := w || format('r.lider = %L', apih_idx.texto(f, 'resp')); end if;
+  if f -> 'hideDone' = 'true'::jsonb then w := w || 'not r.hecho'::text; end if;
+  if tsq is not null then w := w || format('r.busca @@ %L::tsquery', tsq); end if;
+  desde := 'from apih_idx.resumen r join apih_idx.iniciativas i on i.id = r.id where ' || array_to_string(w, ' and ');
+
+  execute 'select coalesce(jsonb_object_agg(($5::text[])[fase_n + 1], jsonb_build_object(''total'', n, ''propuestas'', props, ''afase'', apih_idx.redondear(af / n))) filter (where fase_n >= 0), ''{}''),
+                  coalesce(sum(n), 0)::bigint, coalesce(sum(props), 0)::bigint
+             from (select r.fase_n, count(*) n, count(*) filter (where r.es_prop) props, sum(r.afase order by r.id) af ' || desde || ' group by r.fase_n) g'
+    into columnas, total, propuestas using public.apih_tok(p.proyectos), p.areas, s_area, inis, fases;
+  -- cada columna lee solo sus primeras tarjetas
+  execute 'select coalesce(jsonb_agg(jsonb_build_object(''id'', e.id, ''registro'', apih_idx.sin_montos(x.datos, x.lista, $7)) order by n.k, e.id), ''[]'')
+             from unnest($6::int[]) with ordinality n(lim, k)
+            cross join lateral (select r.id, r.lista ' || desde || ' and r.fase_n = n.k - 1 order by r.id limit n.lim) e
+             join public.registros x on x.lista = e.lista and x.id = e.id'
+    into filas using public.apih_tok(p.proyectos), p.areas, s_area, inis, fases, limites, p;
+  return jsonb_build_object('filas', filas, 'cursor', null, 'total', total, 'propuestas', propuestas, 'columnas', columnas);
+end $$;
+revoke all on function public.apih_lista_tablero(jsonb, text, int) from public, anon, authenticated;
+
+-- ===== 20261228002400_lectura_cronograma.sql =====
+-- =====================================================================================
+-- APIH Prototipo · Lectura para un millón (B4): apih_lista_cronograma (Gantt y Fases). Sin exponer.
+-- Referencia: api/src/commands/listaPortafolio.ts (listaCronograma) del Corporativo.
+-- =====================================================================================
+-- las áreas se ordenan como en la pantalla (localeCompare 'es' sin distinguir mayúsculas)
+create collation if not exists apih_idx.es_sin_mayusculas (provider = icu, locale = 'es-u-ks-level2', deterministic = false);
+
+create or replace function public.apih_lista_cronograma(p_filtros jsonb default '{}'::jsonb, p_cursor text default null, p_limite int default null)
+returns jsonb language plpgsql stable security definer set search_path = public as
+$$
+declare
+  f jsonb := case when jsonb_typeof(p_filtros) = 'object' then p_filtros else '{}'::jsonb end;
+  lim int := least(200, greatest(1, coalesce(nullif(p_limite, 0), 100)));
+  p public.perfiles; s_area text; s_tipo text; s_fases text; s_grupo text; inis text[]; tsq tsquery; w text[]; desde text; g text; cur jsonb; despues text; tras text;
+  filas jsonb; n int; ultima text; total bigint;
+begin
+  select * into p from public.perfiles z where z.email = public.apih_email() and z.activo;
+  if p.email is null then return '{"filas":[],"cursor":null,"total":0}'::jsonb; end if;
+  s_area := apih_idx.texto(f, 'area'); if s_area = 'Todas' then s_area := ''; end if;
+  s_tipo := apih_idx.texto(f, 'tipo'); s_fases := apih_idx.texto(f, 'fases'); s_grupo := apih_idx.texto(f, 'group');
+  tsq := apih_idx.consulta(apih_idx.texto(f, 'q')); inis := apih_idx.inis_de(f);
+  w := array[apih_idx.alcance_ini(p), 'r.estado not in (''Stand By'', ''Cancelado'')', 'r.inicio <> ''''', 'r.fin <> '''''];
+  if s_area <> '' then w := w || '$3 = any(i.areas_f)'::text; end if;
+  if inis is not null then w := w || 'r.id = any($4)'::text; end if;
+  if s_tipo in ('prj', 'prop') then w := w || format('r.es_prop = %L::boolean', s_tipo = 'prop'); end if;
+  if s_fases = 'act' then w := w || 'r.fase_n between 4 and 6 and not r.hecho'::text;   -- 0 a 3: fases de propuesta
+  elsif s_fases = 'pipe' then w := w || 'r.fase_n between 0 and 3'::text;
+  elsif s_fases = 'live' then w := w || 'not r.hecho'::text; end if;
+  if tsq is not null then w := w || format('r.busca @@ %L::tsquery', tsq); end if;
+  desde := 'from apih_idx.resumen r join apih_idx.iniciativas i on i.id = r.id where ' || array_to_string(w, ' and ');
+  g := case s_grupo when 'area' then 'left(r.area, 400) collate apih_idx.es_sin_mayusculas' when 'fase' then 'r.fase_n' end;
+
+  cur := apih_idx.cursor_de(p_cursor);
+  if cur is not null and (jsonb_array_length(cur) <> 3 or s_grupo = 'fase' and jsonb_typeof(cur -> 0) <> 'number') then cur := null; end if;
+  if cur is not null then
+    tras := '(left(r.inicio, 40) > $6 or (left(r.inicio, 40) = $6 and r.id > $7))';
+    despues := case when g is null then tras
+                    when s_grupo = 'fase' then format('(%s > $5::int or (%s = $5::int and %s))', g, g, tras)
+                    else format('(%s > $5 or (%s = $5 and %s))', g, g, tras) end;
+  end if;
+
+  execute 'select count(*), coalesce(jsonb_agg(jsonb_build_object(''id'', q.id, ''lista'', q.lista, ''g'', q.g, ''inicio'', q.inicio) order by q.o), ''[]'')
+           from (select s.*, row_number() over () o from (select r.id, r.lista, ' || coalesce(g, '''''::text') || ' g, left(r.inicio, 40) inicio ' || desde || coalesce(' and ' || despues, '')
+          || ' order by ' || coalesce(g || ', ', '') || 'left(r.inicio, 40), r.id limit ' || (lim + 1) || ') s) q'
+    into n, filas using public.apih_tok(p.proyectos), p.areas, s_area, inis, cur ->> 0, cur ->> 1, cur ->> 2;
+  if n > lim then
+    filas := filas - lim;
+    ultima := apih_idx.cursor_a(filas -> (lim - 1) -> 'g', filas -> (lim - 1) -> 'inicio', filas -> (lim - 1) -> 'id');
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id', e ->> 'id', 'registro', apih_idx.sin_montos(x.datos, x.lista, p)) order by o), '[]') into filas
+    from jsonb_array_elements(filas) with ordinality z(e, o) join public.registros x on x.lista = z.e ->> 'lista' and x.id = z.e ->> 'id';
+  execute 'select count(*) ' || desde into total using public.apih_tok(p.proyectos), p.areas, s_area, inis;
+  return jsonb_build_object('filas', filas, 'cursor', ultima, 'total', total);
+end $$;
+revoke all on function public.apih_lista_cronograma(jsonb, text, int) from public, anon, authenticated;
+
+-- ===== 20261228002500_lectura_roadmap.sql =====
+-- =====================================================================================
+-- APIH Prototipo · Lectura para un millón (B5): apih_lista_roadmap (entregas por trimestre). Sin exponer.
+-- Referencia: api/src/commands/listaPortafolio.ts (listaRoadmap) del Corporativo.
+-- =====================================================================================
+create or replace function public.apih_lista_roadmap(p_filtros jsonb default '{}'::jsonb, p_cursor text default null, p_limite int default null)
+returns jsonb language plpgsql stable security definer set search_path = public as
+$$
+declare
+  f jsonb := case when jsonb_typeof(p_filtros) = 'object' then p_filtros else '{}'::jsonb end;
+  lim int := least(200, greatest(1, coalesce(nullif(p_limite, 0), 100)));
+  p public.perfiles; hoy text; s_area text; s_tipo text; s_carril text; s_desde text; inis text[]; tsq tsquery; w text[]; base text; carril text; cortes text[]; cur jsonb; despues text := '';
+  ve_pres boolean; filas jsonb; n int; ultima text; resto jsonb;
+begin
+  select * into p from public.perfiles z where z.email = public.apih_email() and z.activo;
+  s_desde := apih_idx.texto(f, 'desde');
+  if p.email is null or s_desde !~ '^[0-9]{4}-(01|04|07|10)-01$' then
+    return '{"filas":[],"cursor":null,"total":0,"carriles":[],"entregas":[0,0,0,0],"antes":0,"despues":0}'::jsonb;
+  end if;
+  -- inicio de cada trimestre de la ventana y del siguiente
+  cortes := array(select format('%s-%s-01', left(s_desde, 4)::int + (substr(s_desde, 6, 2)::int - 1 + 3 * k) / 12, lpad(((substr(s_desde, 6, 2)::int - 1 + 3 * k) % 12 + 1)::text, 2, '0'))
+                    from generate_series(0, 4) k order by k);
+  hoy := public.apih_hoy()::text; ve_pres := apih_idx.ve_monto(p, 'presupuesto');
+  s_area := apih_idx.texto(f, 'area'); if s_area = 'Todas' then s_area := ''; end if;
+  s_tipo := apih_idx.texto(f, 'tipo'); tsq := apih_idx.consulta(apih_idx.texto(f, 'q')); inis := apih_idx.inis_de(f);
+  s_carril := apih_idx.texto(f, 'lane');
+  carril := case s_carril when 'area' then 'left(r.area, 400)' when 'lider' then 'left(r.lider, 200)' when 'fase' then 'left(r.fase, 100)' else '''''::text' end;
+  w := array[apih_idx.alcance_ini(p), 'r.estado not in (''Stand By'', ''Cancelado'')'];
+  if s_area <> '' then w := w || '$3 = any(i.areas_f)'::text; end if;
+  if inis is not null then w := w || 'r.id = any($4)'::text; end if;
+  if s_tipo in ('prj', 'prop') then w := w || format('r.es_prop = %L::boolean', s_tipo = 'prop'); end if;
+  if f -> 'hideDone' = 'true'::jsonb then w := w || 'not r.hecho'::text; end if;
+  if tsq is not null then w := w || format('r.busca @@ %L::tsquery', tsq); end if;
+  base := 'select r.id, r.lista, (' || carril || ') collate "C" carril, (left(coalesce(apih_idx.fin_hoy(r.fc, r.sube, $5), r.fin_alt), 10)) collate "C" fin, r.presupuesto, r.moneda from '
+       || apih_idx.resumen_desde(p.rol = 'admin') || ' r join apih_idx.iniciativas i on i.id = r.id where ' || array_to_string(w, ' and ');
+
+  cur := apih_idx.cursor_de(p_cursor);
+  if cur is not null and jsonb_array_length(cur) <> 3 then cur := null; end if;
+  if cur is not null then despues := ' and (e.carril > $7 or (e.carril = $7 and (e.fin > $8 or (e.fin = $8 and e.id > $9))))'; end if;
+
+  execute 'select count(*), coalesce(jsonb_agg(jsonb_build_object(''id'', q.id, ''lista'', q.lista, ''carril'', q.carril, ''fin'', q.fin) order by q.carril, q.fin, q.id), ''[]'')
+             from (select e.id, e.lista, e.carril, e.fin from (' || base || ') e where e.fin >= ($6::text[])[1] and e.fin < ($6::text[])[5]' || despues
+          || ' order by e.carril, e.fin, e.id limit ' || (lim + 1) || ') q'
+    into n, filas using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, cortes, cur ->> 0, cur ->> 1, cur ->> 2;
+  if n > lim then
+    filas := filas - lim;
+    ultima := apih_idx.cursor_a(filas -> (lim - 1) -> 'carril', filas -> (lim - 1) -> 'fin', filas -> (lim - 1) -> 'id');
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id', e ->> 'id', 'registro', apih_idx.sin_montos(x.datos, x.lista, p)) order by o), '[]') into filas
+    from jsonb_array_elements(filas) with ordinality z(e, o) join public.registros x on x.lista = z.e ->> 'lista' and x.id = z.e ->> 'id';
+
+  -- carriles y trimestres: sobre todo lo filtrado
+  execute 'with e as materialized (' || base || '),
+      m as (select carril, moneda, sum(presupuesto order by id) p from e where presupuesto <> 0 and $7 group by carril, moneda),
+      c as (select carril, count(*) n from e group by carril),
+      t as (select count(*) filter (where fin <> '''' and fin < ($6::text[])[1]) antes, count(*) filter (where fin >= ($6::text[])[5]) despues,
+                   count(*) filter (where fin >= ($6::text[])[1] and fin < ($6::text[])[2]) q0, count(*) filter (where fin >= ($6::text[])[2] and fin < ($6::text[])[3]) q1,
+                   count(*) filter (where fin >= ($6::text[])[3] and fin < ($6::text[])[4]) q2, count(*) filter (where fin >= ($6::text[])[4] and fin < ($6::text[])[5]) q3 from e)
+    select jsonb_build_object(''total'', q0 + q1 + q2 + q3, ''entregas'', jsonb_build_array(q0, q1, q2, q3), ''antes'', antes, ''despues'', despues,
+      ''carriles'', coalesce((select jsonb_agg(jsonb_build_object(''carril'', c.carril, ''n'', c.n, ''presupuesto'',
+                       coalesce((select jsonb_object_agg(m.moneda, m.p) from m where m.carril = c.carril), ''{}'')) order by c.carril) from c), ''[]''))
+      from t'
+    into resto using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, cortes, ve_pres;
+  return jsonb_build_object('filas', filas, 'cursor', ultima) || resto;
+end $$;
+revoke all on function public.apih_lista_roadmap(jsonb, text, int) from public, anon, authenticated;
+
+-- ===== 20261228002600_lectura_calendario.sql =====
+-- =====================================================================================
+-- APIH Prototipo · Lectura para un millón (B6): apih_lista_calendario (hitos, entregas y vencimientos entre dos fechas). Sin exponer.
+-- Referencia: api/src/commands/listaCalendario.ts del Corporativo. El cursor se compara por (fecha, origen, código, comité).
+-- =====================================================================================
+-- fecha de revisión de los riesgos (tabla propia, mantenida por su disparador) e índice de hitos por fecha
+drop table if exists apih_idx.riesgo_rev;
+create table apih_idx.riesgo_rev (id text collate "C" primary key, fecha text collate "C" not null);
+create index riesgo_rev_fecha_idx on apih_idx.riesgo_rev (fecha, id);
+alter table apih_idx.riesgo_rev enable row level security;
+create index if not exists hitos_fecha_idx on apih_idx.hitos (fecha_t);
+
+create or replace function apih_idx.fecha_valida(t text) returns boolean language sql immutable as
+$$ select coalesce(t ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' and apih_idx.dia(t)::text = t, false) $$;
+
+create or replace function apih_idx.al_escribir_revision() returns trigger language plpgsql security definer set search_path = public as
+$$ begin
+  if tg_op <> 'INSERT' and old.lista = 'APIH_Riesgos' then delete from apih_idx.riesgo_rev where id = old.id; end if;
+  if tg_op <> 'DELETE' and new.lista = 'APIH_Riesgos' then
+    insert into apih_idx.riesgo_rev select new.id, f from (select left(apih_idx.json_de(new.datos) ->> 'fRev', 10) f) x where apih_idx.fecha_valida(f)
+    on conflict (id) do update set fecha = excluded.fecha;
+  end if;
+  return null;
+end $$;
+create or replace function apih_idx.vaciar_revision() returns trigger language plpgsql security definer set search_path = public as
+$$ begin truncate apih_idx.riesgo_rev; return null; end $$;
+create or replace function apih_idx.reconstruir_revision() returns void language plpgsql security definer set search_path = public as
+$$ begin
+  lock table public.registros in share row exclusive mode;
+  truncate apih_idx.riesgo_rev;
+  insert into apih_idx.riesgo_rev select id, f from (select id, left(apih_idx.json_de(datos) ->> 'fRev', 10) f from public.registros where lista = 'APIH_Riesgos' offset 0) x where apih_idx.fecha_valida(f);
+  analyze apih_idx.riesgo_rev;
+end $$;
+drop trigger if exists apih_idx_revision on public.registros;
+create trigger apih_idx_revision after insert or update or delete on public.registros for each row execute function apih_idx.al_escribir_revision();
+drop trigger if exists apih_idx_revision_vaciar on public.registros;
+create trigger apih_idx_revision_vaciar after truncate on public.registros for each statement execute function apih_idx.vaciar_revision();
+
+-- el evento como lo dibuja la pantalla, armado con su registro
+create or replace function apih_idx.evento(e jsonb, j jsonb) returns jsonb language sql immutable as
+$$ select jsonb_build_object('f', e -> 'f', 'id', e -> 'id', 'ini', e -> 'ini') || case (e ->> 'o')::int
+     when 0 then jsonb_build_object('k', 'hito', 'l', coalesce(j ->> 'nombre', ''), 's', coalesce(e ->> 'titulo', ''), 'resp', coalesce(j ->> 'resp', ''), 'done', coalesce(j ->> 'completado' = 'true', false))
+     when 1 then jsonb_build_object('k', 'ent', 'l', coalesce(j ->> 'titulo', ''), 's', coalesce(j ->> 'fase', ''), 'resp', coalesce(j ->> 'lider', ''), 'rag', coalesce(j ->> 'rag', ''))
+     when 2 then jsonb_build_object('k', 'dec', 'l', coalesce(j ->> 'titulo', ''), 's', coalesce(j ->> 'tipo', ''), 'resp', coalesce(j ->> 'solicita', ''))
+     when 3 then jsonb_build_object('k', 'rsk', 'l', coalesce(j ->> 'desc', ''), 's', coalesce(e ->> 'titulo', ''), 'resp', coalesce(j ->> 'dueno', ''))
+     else (select jsonb_build_object('k', 'acu', 'l', coalesce(a ->> 'texto', ''), 's', coalesce(a ->> 'resp', ''), 'resp', '', 'comp', e ->> 'col' = 'compromisos', 'comite', e -> 'reg')
+             from (select j -> (e ->> 'col') -> (e ->> 'pos')::int a) x) end $$;
+revoke all on all tables in schema apih_idx from public, anon, authenticated;
+revoke all on all functions in schema apih_idx from public, anon, authenticated;
+select apih_idx.reconstruir_revision();
+
+create or replace function public.apih_lista_calendario(p_filtros jsonb default '{}'::jsonb, p_cursor text default null, p_limite int default null)
+returns jsonb language plpgsql stable security definer set search_path = public as
+$$
+declare
+  f jsonb := case when jsonb_typeof(p_filtros) = 'object' then p_filtros else '{}'::jsonb end;
+  lim int := least(500, greatest(1, coalesce(nullif(p_limite, 0), 100)));
+  p public.perfiles; hoy text; s_desde text; s_hasta text; ld text; lh text; tipos text[]; s_area text; s_ini text; s_persona text; inis text[];
+  perm_i text; perm_h text; perm_t text; ver_h text; c text[]; nc int; filtro text; partes text[]; rango boolean; fuentes text[] := '{}';
+  por_resumen boolean; todo boolean; sin_hitos text; h_uni bigint := 0; h_fil bigint := 0; c_uni bigint; dias jsonb; top jsonb; pag jsonb; total bigint; universo bigint; filtrados bigint; n int; ultima text; filas jsonb; u jsonb;
+begin
+  select * into p from public.perfiles z where z.email = public.apih_email() and z.activo;
+  s_desde := apih_idx.texto(f, 'desde'); s_hasta := apih_idx.texto(f, 'hasta');
+  if p.email is null or not apih_idx.fecha_valida(s_desde) or not apih_idx.fecha_valida(s_hasta) then
+    return '{"dias":{},"filas":[],"cursor":null,"total":0,"universo":0,"filtrados":0}'::jsonb;
+  end if;
+  if s_hasta collate "C" < s_desde or s_hasta::date - s_desde::date >= 62 then return '{"dias":{},"filas":[],"cursor":null,"total":0,"universo":0,"filtrados":0}'::jsonb; end if;
+  hoy := public.apih_hoy()::text;
+  ld := greatest((case when apih_idx.fecha_valida(f ->> 'listaDesde') then f ->> 'listaDesde' else s_desde end) collate "C", s_desde collate "C");
+  lh := least((case when apih_idx.fecha_valida(f ->> 'listaHasta') then f ->> 'listaHasta' else s_hasta end) collate "C", s_hasta collate "C");
+  tipos := case when jsonb_typeof(f -> 'tipos') = 'array' then array(select jsonb_array_elements_text(f -> 'tipos')) else array['Hito', 'Entrega', 'Vencimiento'] end;
+  s_area := apih_idx.texto(f, 'area'); if s_area = 'Todas' then s_area := ''; end if;
+  s_ini := apih_idx.texto(f, 'ini'); s_persona := apih_idx.texto(f, 'persona');
+  if s_persona <> '' then inis := coalesce(apih_idx.inis_de(f), '{}'); end if;
+
+  perm_i := apih_idx.alcance_ini(p);
+  -- un hito con alcance propio distinto del de su iniciativa debe pasar los dos
+  ver_h := case when p.rol = 'admin' then 'true' else '(h.area is not distinct from i.area or public.apih_ve_area(h.area))' end;
+  perm_t := case when p.rol = 'admin' then 'true' when public.apih_restringido(p) then '(h.toks && $1 or not h.con_ficha)'
+                 when p.app_rol = 'Responsable' or p.ve_todo then 'true' else '(h.comun or h.toks && $2)' end;
+
+  todo := p.rol = 'admin' or (not public.apih_restringido(p) and (p.app_rol = 'Responsable' or p.ve_todo));
+  -- el universo de hitos sale de los conteos mantenidos cuando el filtro lo permite (un millón de hitos no se recorre)
+  por_resumen := 'Hito' = any(tipos) and s_persona = '' and not public.apih_restringido(p);
+
+  -- cada origen: (f, o, id, reg, ini, col, pos, lista, propio, suyo, titulo, areas). $5 hoy, $6 desde, $7 hasta, $8 persona
+  foreach rango in array array[true, false] loop
+    partes := '{}';
+    if 'Hito' = any(tipos) then
+      partes := partes || format($q$select (left(h.fecha_t, 10)) collate "C" f, 0 o, h.id, ''::text collate "C" reg, h.ini, ''::text col, 0 pos, 'APIH_Hitos' lista,
+          %s propio, true suyo, i.titulo, i.areas_f from apih_idx.hitos h join apih_idx.iniciativas i on i.id = h.ini and %s
+          where i.estado is distinct from 'Stand By' and %s and apih_idx.fecha_valida(left(h.fecha_t, 10)) %s$q$,
+        case when s_persona = '' then 'true' else 'coalesce(nullif(h.resp_t, ''''), i.lider, '''') = $8' end, perm_i, ver_h,
+        case when rango then 'and h.fecha_t >= $6 and h.fecha_t < $7 || ''~''' else '' end);
+    end if;
+    if 'Entrega' = any(tipos) then
+      partes := partes || format($q$select * from (select (left(coalesce(apih_idx.fin_hoy(r.fc, r.sube, $5), r.fin_alt), 10)) collate "C" f, 1 o, r.id, ''::text collate "C" reg, r.id ini, ''::text col, 0 pos, r.lista,
+          %s propio, %s suyo, i.titulo, i.areas_f from %s r join apih_idx.iniciativas i on i.id = r.id and %s
+          where not r.hecho and r.fase in ('Planificación', 'Ejecución', 'Transición', 'Cierre')) x where apih_idx.fecha_valida(x.f) %s$q$,
+        case when s_persona = '' then 'true' else 'r.id = any($4)' end, case when s_persona = '' then 'true' else 'r.lider = $8' end,
+        apih_idx.resumen_desde(p.rol = 'admin'), perm_i, case when rango then 'and x.f >= $6 and x.f <= $7' else '' end);
+    end if;
+    if 'Vencimiento' = any(tipos) then
+      -- decisiones pendientes y puntos de acta abiertos: tramo de la clave de orden de los trámites abiertos
+      filtro := case when rango then 'and h.clave >= ''0|'' || $6 and h.clave < ''0|'' || $7 || ''~''' else 'and h.clave < ''1|''' end;
+      partes := partes || format($q$select (left(h.fecha, 10)) collate "C", 2, h.reg, ''::text collate "C", h.ini, ''::text, 0, h.origen, true, %s, i.titulo, i.areas_f
+          from apih_idx.tramites h left join apih_idx.iniciativas i on i.id = h.ini and %s
+          where h.clase = 'dec' and h.estado = 'Pendiente' and %s and i.estado is distinct from 'Stand By' and apih_idx.fecha_valida(left(h.fecha, 10)) %s$q$,
+        case when s_persona = '' then 'true' else 'case when h.persona <> '''' then h.persona = $8 else h.ini = any($4) end' end, perm_i, perm_t, filtro);
+      partes := partes || format($q$select v.fecha, 3, h.id, ''::text collate "C", h.ini, ''::text, 0, 'APIH_Riesgos', true, %s, i.titulo, i.areas_f
+          from apih_idx.riesgo_rev v join apih_idx.riesgos h on h.id = v.id left join apih_idx.iniciativas i on i.id = h.ini and %s
+          where h.estado <> 'Cerrado' and %s and i.estado is distinct from 'Stand By' %s$q$,
+        case when s_persona = '' then 'true' else 'case when h.dueno <> '''' then h.dueno = $8 else h.ini = any($4) end' end, perm_i, perm_t,
+        case when rango then 'and v.fecha >= $6 and v.fecha <= $7' else '' end);
+      partes := partes || format($q$select (left(h.fecha, 10)) collate "C", 4, (case when h.id = '' then h.reg || '-' || h.k || '-' || h.pos else h.id end) collate "C", h.reg, h.ini, h.k, h.pos, h.origen,
+          true, %s, i.titulo, i.areas_f from apih_idx.tramites h left join apih_idx.iniciativas i on i.id = h.ini and %s
+          where h.clase = 'acu' and h.origen = 'APIH_Comites' and h.abierto and %s and apih_idx.fecha_valida(left(h.fecha, 10)) %s$q$,
+        case when s_persona = '' then 'true' else 'case when h.persona <> '''' then h.persona = $8 else h.ini = any($4) end' end, perm_i, perm_t, filtro);
+    end if;
+    if not rango and por_resumen then   -- los demás orígenes, sin los hitos (siempre van primero)
+      sin_hitos := case when cardinality(partes) > 1 then '(' || array_to_string(partes[2:], ' union all ') || ') e(f, o, id, reg, ini, col, pos, lista, propio, suyo, titulo, areas_f)' end;
+    end if;
+    if cardinality(partes) = 0 then partes := array['select ''''::text collate "C" f, 0 o, ''''::text collate "C" id, ''''::text collate "C" reg, ''''::text ini, ''''::text col, 0 pos, ''''::text lista, true propio, true suyo, ''''::text titulo, ''{}''::text[] areas_f where false']; end if;
+    fuentes := fuentes || ('(' || array_to_string(partes, ' union all ') || ') e(f, o, id, reg, ini, col, pos, lista, propio, suyo, titulo, areas_f)');
+  end loop;
+
+  -- filtros globales: lo de la persona, el área de la iniciativa (solo si se ve) y la iniciativa elegida
+  filtro := 'e.propio and e.suyo' || case when s_area <> '' then ' and coalesce($3 = any(e.areas_f), false)' else '' end || case when s_ini <> '' then ' and e.ini = $9' else '' end;
+
+  c := string_to_array(coalesce(p_cursor, ''), '|'); nc := coalesce(cardinality(c), 0);
+  if nc < 4 or c[2] !~ '^[0-9]{1,4}$' then c := null; end if;
+
+  execute 'with ev as materialized (select * from ' || fuentes[1] || ' where ' || filtro || '),
+      d as (select f, count(*) n from ev group by f),
+      t as (select f, o, id, reg, ini, col, pos, lista, titulo from (select ev.*, row_number() over (partition by f order by o, id, reg) rn from ev) z where rn <= 4),
+      l as (select * from ev where f >= $10 and f <= $11),
+      pg as (select f, o, id, reg, ini, col, pos, lista, titulo from l '
+      || case when c is not null then 'where (f, o, id, reg) > ($12, $13, $14, $15) ' else '' end || 'order by f, o, id, reg limit ' || (lim + 1) || ')
+    select coalesce((select jsonb_object_agg(f, jsonb_build_object(''n'', n, ''top'', ''[]''::jsonb)) from d), ''{}''),
+           coalesce((select jsonb_agg(to_jsonb(t) order by t.f, t.o, t.id, t.reg) from t), ''[]''),
+           coalesce((select jsonb_agg(to_jsonb(pg) order by pg.f, pg.o, pg.id, pg.reg) from pg), ''[]''), (select count(*) from l)'
+    into dias, top, pag, total
+    using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini, ld, lh,
+          c[1], case when c is not null then c[2]::int end, case when c is not null then array_to_string(c[3:nc - 1], '|') end, c[nc];
+
+  if not por_resumen then
+    execute 'select count(*) filter (where e.propio), count(*) filter (where ' || filtro || ') from ' || fuentes[2]
+      into universo, filtrados using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini;
+  else
+    universo := 0; filtrados := 0;
+    if sin_hitos is not null then
+      execute 'select count(*), count(*) filter (where ' || filtro || ') from ' || sin_hitos
+        into universo, filtrados using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini;
+    end if;
+    execute 'select coalesce(sum(h.n), 0), coalesce(sum(h.n) filter (where $3 = '''' or $3 = any(h.areas_f)), 0) from apih_idx.hitos_resumen h where apih_idx.fecha_valida(left(h.fecha_t, 10))'
+         || case when todo then '' else ' and (h.comun or h.toks && $2)' end || case when p.rol = 'admin' then '' else ' and (h.dif = '''' or public.apih_ve_area(nullif(h.dif, ''-'')))' end
+      into h_uni, h_fil using public.apih_tok(p.proyectos), p.areas, s_area;
+    universo := universo + h_uni; filtrados := filtrados + h_fil;
+    -- los conteos no traen las canceladas, que el calendario sí muestra
+    execute 'select count(*), count(*) filter (where $3 = '''' or $3 = any(i.areas_f)) from apih_idx.iniciativas i join apih_idx.hitos h on h.ini = i.id where i.estado = ''Cancelado'' and '
+         || perm_i || ' and ' || ver_h || ' and apih_idx.fecha_valida(left(h.fecha_t, 10))'
+      into c_uni, h_fil using public.apih_tok(p.proyectos), p.areas, s_area;
+    universo := universo + c_uni; filtrados := filtrados + h_fil;
+    if s_ini <> '' then   -- una iniciativa: se cuentan sus filas por índice
+      execute 'select count(*) from ' || fuentes[2] || ' where ' || filtro into filtrados using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini;
+    end if;
+  end if;
+
+  for u in select apih_idx.evento(z.e, apih_idx.json_de(x.datos)) from jsonb_array_elements(top) with ordinality z(e, o)
+             join public.registros x on x.lista = z.e ->> 'lista' and x.id = coalesce(nullif(z.e ->> 'reg', ''), z.e ->> 'id') order by z.o loop
+    dias := jsonb_set(dias, array[u ->> 'f', 'top'], (dias -> (u ->> 'f') -> 'top') || jsonb_build_array(u));
+  end loop;
+  n := jsonb_array_length(pag);
+  if n > lim then
+    pag := pag - lim;
+    u := pag -> (lim - 1);
+    ultima := concat_ws('|', u ->> 'f', u ->> 'o', u ->> 'id', u ->> 'reg');
+  end if;
+  select coalesce(jsonb_agg(apih_idx.evento(z.e, apih_idx.json_de(x.datos)) order by z.o), '[]') into filas
+    from jsonb_array_elements(pag) with ordinality z(e, o) join public.registros x on x.lista = z.e ->> 'lista' and x.id = coalesce(nullif(z.e ->> 'reg', ''), z.e ->> 'id');
+  return jsonb_build_object('dias', dias, 'filas', filas, 'cursor', ultima, 'total', total, 'universo', universo, 'filtrados', filtrados);
+end $$;
+revoke all on function public.apih_lista_calendario(jsonb, text, int) from public, anon, authenticated;
