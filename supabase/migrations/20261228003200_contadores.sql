@@ -21,17 +21,6 @@ end $$;
 create or replace function apih_idx.ve(toks text[], comun boolean, con_ficha boolean, todo boolean, restr boolean, ptoks text[], areas text[]) returns boolean language sql immutable as
 $$ select todo or case when restr then toks && ptoks or not con_ficha else comun or toks && areas end $$;
 
--- p_filtros.inis: las iniciativas de la persona que envía la pantalla (null si no vienen)
-create or replace function apih_idx.inis_de(f jsonb) returns text[] language plpgsql immutable as
-$$ declare v jsonb := f -> 'inis';
-begin
-  if v is null or jsonb_typeof(v) <> 'array' then return null; end if;
-  if jsonb_array_length(v) > 5000 or exists (select 1 from jsonb_array_elements(v) e where jsonb_typeof(e) <> 'string' or length(e #>> '{}') > 100) then
-    raise exception 'filtro de iniciativas no válido' using errcode = '22023';
-  end if;
-  return array(select jsonb_array_elements_text(v));
-end $$;
-
 -- iniciativas en que participa la persona, sobre lo que ve quien llama (cuando la pantalla no las envía)
 create or replace function apih_idx.suyas(p_persona text) returns text[] language plpgsql stable security definer set search_path = public as
 $$ declare y record;
@@ -59,19 +48,6 @@ begin
     select coalesce(array_agg(distinct id), '{}') from q where id <> '');
 end $$;
 
--- umbral crítico propio por líder (nombre en minúsculas), como en apih_lista_riesgos
-create or replace function apih_idx.umbrales_propios() returns jsonb language plpgsql stable security definer set search_path = public as
-$$ declare cfg jsonb := public.apih_cfg(); org numeric := public.apih_cfg_num('umbralCritico'); r jsonb;
-begin
-  if coalesce(cfg #>> '{fijos,umbralCritico}', '') not in ('', '0', 'false') then return '{}'; end if;
-  select coalesce(jsonb_object_agg(z.lider, z.v), '{}') into r from (
-    select distinct on (lower(btrim(pe.nombre))) lower(btrim(pe.nombre)) lider, apih_idx.json_de(g.datos) #> '{v,cfg,umbralCritico}' v
-      from public.perfiles pe left join public.registros g on g.lista = 'APIH_Config' and g.id = 'cfgU:' || pe.email
-     where btrim(coalesce(pe.nombre, '')) <> '' order by lower(btrim(pe.nombre)), pe.email) z
-   where jsonb_typeof(z.v) = 'number' and (z.v #>> '{}')::numeric <> org;
-  return r;
-end $$;
-
 create or replace function public.apih_contadores(p_filtros jsonb default '{}'::jsonb) returns jsonb language plpgsql stable security definer set search_path = public as
 $$
 declare
@@ -84,7 +60,7 @@ begin
   s_area := case when jsonb_typeof(f -> 'area') = 'string' and f ->> 'area' <> 'Todas' then f ->> 'area' else '' end;
   s_persona := case when jsonb_typeof(f -> 'persona') = 'string' then f ->> 'persona' else '' end;
   if s_persona <> '' then suyas := coalesce(apih_idx.inis_de(f), apih_idx.suyas(s_persona)); end if;
-  org := public.apih_cfg_num('umbralCritico'); propios := apih_idx.umbrales_propios();
+  org := public.apih_cfg_num('umbralCritico'); propios := apih_idx.umbrales('umbralCritico');
   -- la clave de los riesgos empieza por 200000 − exposición: los críticos son un tramo del índice
   select trim_scale(200000 - floor(least(org, coalesce(min((value #>> '{}')::numeric), org))))::text || '}' into tope from jsonb_each(propios);
 
