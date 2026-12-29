@@ -56,7 +56,7 @@ declare
   lim int := least(500, greatest(1, coalesce(nullif(p_limite, 0), 100)));
   p public.perfiles; hoy text; s_desde text; s_hasta text; ld text; lh text; tipos text[]; s_area text; s_ini text; s_persona text; inis text[];
   perm_i text; perm_h text; perm_t text; ver_h text; c text[]; nc int; filtro text; partes text[]; rango boolean; fuentes text[] := '{}';
-  dias jsonb; top jsonb; pag jsonb; total bigint; universo bigint; filtrados bigint; n int; ultima text; filas jsonb; u jsonb;
+  por_resumen boolean; todo boolean; sin_hitos text; h_uni bigint := 0; h_fil bigint := 0; c_uni bigint; dias jsonb; top jsonb; pag jsonb; total bigint; universo bigint; filtrados bigint; n int; ultima text; filas jsonb; u jsonb;
 begin
   select * into p from public.perfiles z where z.email = public.apih_email() and z.activo;
   s_desde := apih_idx.texto(f, 'desde'); s_hasta := apih_idx.texto(f, 'hasta');
@@ -77,6 +77,10 @@ begin
   ver_h := case when p.rol = 'admin' then 'true' else '(h.area is not distinct from i.area or public.apih_ve_area(h.area))' end;
   perm_t := case when p.rol = 'admin' then 'true' when public.apih_restringido(p) then '(h.toks && $1 or not h.con_ficha)'
                  when p.app_rol = 'Responsable' or p.ve_todo then 'true' else '(h.comun or h.toks && $2)' end;
+
+  todo := p.rol = 'admin' or (not public.apih_restringido(p) and (p.app_rol = 'Responsable' or p.ve_todo));
+  -- el universo de hitos sale de los conteos mantenidos cuando el filtro lo permite (un millón de hitos no se recorre)
+  por_resumen := 'Hito' = any(tipos) and s_persona = '' and not public.apih_restringido(p);
 
   -- cada origen: (f, o, id, reg, ini, col, pos, lista, propio, suyo, titulo, areas). $5 hoy, $6 desde, $7 hasta, $8 persona
   foreach rango in array array[true, false] loop
@@ -112,6 +116,9 @@ begin
           where h.clase = 'acu' and h.origen = 'APIH_Comites' and h.abierto and %s and apih_idx.fecha_valida(left(h.fecha, 10)) %s$q$,
         case when s_persona = '' then 'true' else 'case when h.persona <> '''' then h.persona = $8 else h.ini = any($4) end' end, perm_i, perm_t, filtro);
     end if;
+    if not rango and por_resumen then   -- los demás orígenes, sin los hitos (siempre van primero)
+      sin_hitos := case when cardinality(partes) > 1 then '(' || array_to_string(partes[2:], ' union all ') || ') e(f, o, id, reg, ini, col, pos, lista, propio, suyo, titulo, areas_f)' end;
+    end if;
     if cardinality(partes) = 0 then partes := array['select ''''::text collate "C" f, 0 o, ''''::text collate "C" id, ''''::text collate "C" reg, ''''::text ini, ''''::text col, 0 pos, ''''::text lista, true propio, true suyo, ''''::text titulo, ''{}''::text[] areas_f where false']; end if;
     fuentes := fuentes || ('(' || array_to_string(partes, ' union all ') || ') e(f, o, id, reg, ini, col, pos, lista, propio, suyo, titulo, areas_f)');
   end loop;
@@ -135,8 +142,28 @@ begin
     using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini, ld, lh,
           c[1], case when c is not null then c[2]::int end, case when c is not null then array_to_string(c[3:nc - 1], '|') end, c[nc];
 
-  execute 'select count(*) filter (where e.propio), count(*) filter (where ' || filtro || ') from ' || fuentes[2]
-    into universo, filtrados using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini;
+  if not por_resumen then
+    execute 'select count(*) filter (where e.propio), count(*) filter (where ' || filtro || ') from ' || fuentes[2]
+      into universo, filtrados using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini;
+  else
+    universo := 0; filtrados := 0;
+    if sin_hitos is not null then
+      execute 'select count(*), count(*) filter (where ' || filtro || ') from ' || sin_hitos
+        into universo, filtrados using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini;
+    end if;
+    execute 'select coalesce(sum(h.n), 0), coalesce(sum(h.n) filter (where $3 = '''' or $3 = any(h.areas_f)), 0) from apih_idx.hitos_resumen h where apih_idx.fecha_valida(left(h.fecha_t, 10))'
+         || case when todo then '' else ' and (h.comun or h.toks && $2)' end || case when p.rol = 'admin' then '' else ' and (h.dif = '''' or public.apih_ve_area(nullif(h.dif, ''-'')))' end
+      into h_uni, h_fil using public.apih_tok(p.proyectos), p.areas, s_area;
+    universo := universo + h_uni; filtrados := filtrados + h_fil;
+    -- los conteos no traen las canceladas, que el calendario sí muestra
+    execute 'select count(*), count(*) filter (where $3 = '''' or $3 = any(i.areas_f)) from apih_idx.iniciativas i join apih_idx.hitos h on h.ini = i.id where i.estado = ''Cancelado'' and '
+         || perm_i || ' and ' || ver_h || ' and apih_idx.fecha_valida(left(h.fecha_t, 10))'
+      into c_uni, h_fil using public.apih_tok(p.proyectos), p.areas, s_area;
+    universo := universo + c_uni; filtrados := filtrados + h_fil;
+    if s_ini <> '' then   -- una iniciativa: se cuentan sus filas por índice
+      execute 'select count(*) from ' || fuentes[2] || ' where ' || filtro into filtrados using public.apih_tok(p.proyectos), p.areas, s_area, inis, hoy, s_desde, s_hasta, s_persona, s_ini;
+    end if;
+  end if;
 
   for u in select apih_idx.evento(z.e, apih_idx.json_de(x.datos)) from jsonb_array_elements(top) with ordinality z(e, o)
              join public.registros x on x.lista = z.e ->> 'lista' and x.id = coalesce(nullif(z.e ->> 'reg', ''), z.e ->> 'id') order by z.o loop
