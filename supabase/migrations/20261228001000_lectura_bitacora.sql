@@ -3,6 +3,7 @@
 -- Referencia: api/src/commands/listas.ts (listaBitacora) del Corporativo.
 -- De lo más nuevo a lo más antiguo, por página; total y temas desde conteos mantenidos con las mismas filas.
 -- =====================================================================================
+drop function if exists apih_idx.fila_bitacora(text, text, jsonb);
 drop table if exists apih_idx.bitacora, apih_idx.bitacora_n, apih_idx.bitacora_f;
 
 create table apih_idx.bitacora (

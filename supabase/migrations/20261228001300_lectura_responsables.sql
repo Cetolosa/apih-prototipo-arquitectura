@@ -4,6 +4,7 @@
 -- o solicitan una decisión (no las de iniciativas en Stand By), sobre lo que la persona ve.
 -- Se mantiene un conteo por persona, iniciativa y alcance: la lectura no recorre los hitos, riesgos ni decisiones.
 -- =====================================================================================
+drop function if exists apih_idx.fila_persona(text, text, jsonb);
 drop table if exists apih_idx.personas;
 
 create table apih_idx.personas (

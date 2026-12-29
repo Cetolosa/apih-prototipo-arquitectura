@@ -11187,6 +11187,7 @@ revoke all on function public.apih_lista_riesgos(jsonb, text, int) from public, 
 -- Aquí los filtros globales usan la iniciativa real; solo su título depende de que la persona la vea.
 -- =====================================================================================
 drop function if exists apih_idx.fila_tramite(text, text, text, text, int, text, jsonb);
+drop function if exists apih_idx.filas_tramite(text, text, text, jsonb);
 drop table if exists apih_idx.tramites, apih_idx.tramites_n;
 
 create table apih_idx.tramites (
@@ -11493,6 +11494,7 @@ select apih_idx.reconstruir_tramites();
 -- Referencia: api/src/commands/listas.ts (listaBitacora) del Corporativo.
 -- De lo más nuevo a lo más antiguo, por página; total y temas desde conteos mantenidos con las mismas filas.
 -- =====================================================================================
+drop function if exists apih_idx.fila_bitacora(text, text, jsonb);
 drop table if exists apih_idx.bitacora, apih_idx.bitacora_n, apih_idx.bitacora_f;
 
 create table apih_idx.bitacora (
@@ -11873,6 +11875,7 @@ revoke all on function public.apih_lista_ficha(jsonb, text, int) from public, an
 -- o solicitan una decisión (no las de iniciativas en Stand By), sobre lo que la persona ve.
 -- Se mantiene un conteo por persona, iniciativa y alcance: la lectura no recorre los hitos, riesgos ni decisiones.
 -- =====================================================================================
+drop function if exists apih_idx.fila_persona(text, text, jsonb);
 drop table if exists apih_idx.personas;
 
 create table apih_idx.personas (

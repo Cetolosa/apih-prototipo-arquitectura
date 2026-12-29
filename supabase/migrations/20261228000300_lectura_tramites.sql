@@ -4,6 +4,7 @@
 -- Aquí los filtros globales usan la iniciativa real; solo su título depende de que la persona la vea.
 -- =====================================================================================
 drop function if exists apih_idx.fila_tramite(text, text, text, text, int, text, jsonb);
+drop function if exists apih_idx.filas_tramite(text, text, text, jsonb);
 drop table if exists apih_idx.tramites, apih_idx.tramites_n;
 
 create table apih_idx.tramites (
