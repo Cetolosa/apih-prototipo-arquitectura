@@ -82,6 +82,6 @@ select pg_temp.comparar('después de cambios');
 select pg_temp.como('adm142@test.cl');
 select pg_temp.ok(pg_temp.falla('{}') like '%falta la iniciativa' and pg_temp.falla(jsonb_build_object('inis', (select jsonb_agg('x' || g) from generate_series(1, 51) g))) like '%50%',
   'ficha: exige la iniciativa y admite hasta 50');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_ficha(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_ficha(jsonb,text,int)', 'execute'), 'ficha: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_ficha(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_ficha(jsonb,text,int)', 'execute'), 'ficha: se ejecuta con sesión y no como anon');
 rollback;

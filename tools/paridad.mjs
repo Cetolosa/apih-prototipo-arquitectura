@@ -21,7 +21,7 @@ if (!OTRO || !fs.existsSync(OTRO)) { console.error('Uso: node tools/paridad.mjs 
 const PROPIOS = {
   js: ['01t-transporte.js', '10b-acceso.js', 'auth-start.js', 'auth-end.js'],
   css: ['acceso.css', 'auth.css'],
-  e2e: ['_pw.js', 'backend-humo.js', 'servidor-ficticio.js', 'README.md'],
+  e2e: ['_pw.js', 'backend-humo.js', 'servidor-ficticio.js', 'paginado-supabase.js', 'README.md'],
 };
 /* Funciones del Prototipo que las políticas de acceso (RLS) y las vistas necesitan ejecutar como la persona; no son comandos */
 const AUXILIARES_SQL = ['apih_compuertas', 'apih_compuertas_aprobar', 'apih_datos_sin_montos', 'apih_faltan_aprobar', 'apih_faltan_transicion', 'apih_g', 'apih_hoy', 'apih_sin_montos', 'apih_antes', 'apih_umbral'];
@@ -30,9 +30,9 @@ const SOLO_TRANSPORTE = ['apih_arranque', 'apih_indicadores', 'apih_cambios'];
 
 /* Rediseño para 1 millón (24-12-2026): se hace primero en el Corporativo; el Prototipo se iguala cuando esté comprobado.
    Al traspasar un comando hay que sacarlo de esta lista (la paridad lo exige). */
-const PENDIENTES_PROTOTIPO = ['apih_iniciativas_de', 'apih_responsables', 'apih_pantalla_resumen', 'apih_pantalla_analisis', 'apih_pantalla_hojaruta', 'apih_pantalla_capacidad', 'apih_lista_hitos', 'apih_lista_bitacora', 'apih_lista_riesgos', 'apih_lista_decisiones', 'apih_lista_cambios', 'apih_lista_compromisos', 'apih_lista_iniciativas', 'apih_lista_portafolio', 'apih_lista_tablero', 'apih_lista_cronograma', 'apih_lista_roadmap', 'apih_lista_calendario', 'apih_lista_registros', 'apih_lista_ficha', 'apih_contadores', 'apih_inicio', 'apih_tenedores_cartera'];
+const PENDIENTES_PROTOTIPO = [];
 /* Argumentos que hoy solo admite el Corporativo, en comandos que sí están en el Prototipo (la pantalla los envía solo al Corporativo) */
-const ARGUMENTOS_PENDIENTES = { apih_trabajo: ['p_filtros'], apih_cielo: ['p_filtros'] };
+const ARGUMENTOS_PENDIENTES = {};
 /* Despliegue (Cetolosa/APIH, datos reales de Sistemas BISE): copia exacta del Prototipo Arquitectura en SPA, pruebas y servidor.
    Solo difieren apih-config.js, la línea connect-src de la CSP y lo que no es aplicación (README, workflows, tools propios). */
 const esDesp = r => { try { return /Prototipo Despliegue/.test(fs.readFileSync(path.join(r, 'apih-config.js'), 'utf8')); } catch (e) { return false; } };

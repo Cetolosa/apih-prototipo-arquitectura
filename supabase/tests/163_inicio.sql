@@ -102,6 +102,6 @@ select pg_temp.comparar('carga');
 update public.registros set datos = 'p1.' || (substr(datos, 4)::jsonb || '{"estado":"Stand By"}')::text where id = 'PRJ-603';
 update public.registros set datos = 'p1.' || (substr(datos, 4)::jsonb || '{"lider":"Eva","rag":"Verde","presupuesto":500,"moneda":"USD","finPlan":"2027-01-01"}')::text where id = 'PRJ-602';
 select pg_temp.comparar('después de cambios');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_inicio(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_inicio(jsonb)', 'execute'),
-  'inicio: no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_inicio(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_inicio(jsonb)', 'execute'),
+  'inicio: se ejecuta con sesión y no como anon');
 rollback;

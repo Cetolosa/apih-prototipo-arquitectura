@@ -128,6 +128,6 @@ select pg_temp.ok(not exists ((select * from antes_r except all select * from ap
    and not exists ((select * from antes_i except all select * from apih_idx.riesgos_ini) union all (select * from apih_idx.riesgos_ini except all select * from antes_i))
    and not exists ((select * from antes_d except all select * from apih_idx.riesgos_duenos) union all (select * from apih_idx.riesgos_duenos except all select * from antes_d)),
   'riesgos: lo mantenido por disparador es igual a una carga completa');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_riesgos(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_riesgos(jsonb,text,int)', 'execute'), 'riesgos: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_riesgos(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_riesgos(jsonb,text,int)', 'execute'), 'riesgos: se ejecuta con sesión y no como anon');
 rollback;

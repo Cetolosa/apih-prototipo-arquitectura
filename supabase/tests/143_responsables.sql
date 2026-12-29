@@ -58,6 +58,6 @@ create temp table antes_p on commit drop as select * from apih_idx.personas;
 select apih_idx.reconstruir();
 select pg_temp.ok(not exists ((select * from antes_p except all select * from apih_idx.personas) union all (select * from apih_idx.personas except all select * from antes_p)),
   'personas: lo mantenido por disparador es igual a una carga completa');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_responsables()', 'execute')
-   and not has_function_privilege('anon', 'public.apih_responsables()', 'execute'), 'responsables: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_responsables()', 'execute')
+   and not has_function_privilege('anon', 'public.apih_responsables()', 'execute'), 'responsables: se ejecuta con sesión y no como anon');
 rollback;

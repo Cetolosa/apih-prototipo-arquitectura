@@ -95,6 +95,6 @@ update public.registros set datos = 'p1.' || (substr(datos, 4)::jsonb || '{"esta
 update public.registros set datos = 'p1.' || (substr(datos, 4)::jsonb || '{"estado":"Stand By"}')::text where id = 'PRJ-607';
 insert into public.registros(lista, id, datos) values ('APIH_Propuestas', 'PRP-621', 'p1.{"id":"PRP-621","titulo":"p","area":"A","lider":"Eva","tipo":"Propuesta","sponsor":"Ada - Beto"}');
 select pg_temp.comparar('después de cambios');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_contadores(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_contadores(jsonb)', 'execute'),
-  'contadores: no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_contadores(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_contadores(jsonb)', 'execute'),
+  'contadores: se ejecuta con sesión y no como anon');
 rollback;

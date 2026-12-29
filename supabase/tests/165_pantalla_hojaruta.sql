@@ -49,6 +49,6 @@ update public.registros set datos = 'p1.{"hoyFija":"2026-10-28","atencion":[{"n"
 select pg_temp.ok(public.apih_pantalla_hojaruta() #>> '{ids,0}' = 'PRJ-601', 'hoja de ruta: el orden sale de la configuración');
 select pg_temp.como('nadie165@test.cl');
 select pg_temp.ok(public.apih_pantalla_hojaruta() = '{"ids":[],"total":0}', 'hoja de ruta: sin perfil, nada');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_pantalla_hojaruta(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_pantalla_hojaruta(jsonb)', 'execute'),
-  'apih_pantalla_hojaruta: no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_pantalla_hojaruta(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_pantalla_hojaruta(jsonb)', 'execute'),
+  'apih_pantalla_hojaruta: se ejecuta con sesión y no como anon');
 rollback;

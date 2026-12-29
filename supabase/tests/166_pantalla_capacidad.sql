@@ -55,6 +55,6 @@ select pg_temp.ok(g ->> 'cap' = '1' and g -> 'cls' ->> 0 = 'r' and g -> 'over' -
   from jsonb_array_elements(public.apih_pantalla_capacidad() -> 'gente') g where g ->> 'n' = 'Eva';
 select pg_temp.como('nadie166@test.cl');
 select pg_temp.ok(public.apih_pantalla_capacidad() = '{"meses":[],"gente":[],"candidatas":[]}', 'capacidad: sin perfil, nada');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_pantalla_capacidad(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_pantalla_capacidad(jsonb)', 'execute'),
-  'apih_pantalla_capacidad: no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_pantalla_capacidad(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_pantalla_capacidad(jsonb)', 'execute'),
+  'apih_pantalla_capacidad: se ejecuta con sesión y no como anon');
 rollback;

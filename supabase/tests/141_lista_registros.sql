@@ -35,6 +35,6 @@ select pg_temp.como('adm141@test.cl');
 select pg_temp.ok(pg_temp.falla('{"listas":["APIH_Config"],"ids":["x"]}') like '%lista no admitida' and pg_temp.falla('{}') like '%lista no admitida'
    and pg_temp.falla(jsonb_build_object('listas', '["APIH_Hitos"]'::jsonb, 'ids', (select jsonb_agg('x' || g) from generate_series(1, 201) g))) like '%200%',
   'registros: rechaza listas ajenas y más de 200 códigos');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_registros(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_registros(jsonb,text,int)', 'execute'), 'registros: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_registros(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_registros(jsonb,text,int)', 'execute'), 'registros: se ejecuta con sesión y no como anon');
 rollback;

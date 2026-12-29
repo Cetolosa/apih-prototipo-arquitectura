@@ -111,6 +111,8 @@ async function levantar(opc = {}) {
     const claves = Object.keys(args || {});
     const { rows } = await c.query(`select p.oid, p.proargnames, p.proargtypes::oid[] as tipos, p.pronargs, p.proargmodes from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1`, [fn]);
     const cand = rows.filter(r => claves.every(k => (r.proargnames || []).includes(k))).sort((a, b) => a.pronargs - b.pronargs)[0];
+    // alta sin p_id: la API del Corporativo lo admite y las pruebas e2e son comunes
+    if (cand && args && args.p_datos && !claves.includes('p_id') && (cand.proargnames || []).includes('p_id')) { claves.push('p_id'); args = Object.assign({ p_id: null }, args); }
     if (!cand) throw Object.assign(new Error('Could not find the function public.' + fn + ' with those parameters'), { code: 'PGRST202' });
     const nombres = cand.proargnames, tipos = (await c.query('select unnest($1::oid[]) as t', [cand.tipos])).rows.map(r => r.t);
     const nt = (await c.query('select format_type(oid, null) as n, oid from pg_type where oid = any($1::oid[])', [cand.tipos])).rows, tn = {}; nt.forEach(r => { tn[r.oid] = r.n; });

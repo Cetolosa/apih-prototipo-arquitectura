@@ -137,8 +137,8 @@ alter table public.registros enable trigger apih_fila;
 select pg_temp.ok(jsonb_array_length(public.apih_lista_hitos('{"est":"over"}', null, 200) -> 'filas') > 0, 'una fecha imposible no rompe la lectura');
 
 -- no está expuesta: ni la función ni las tablas
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_hitos(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_hitos(jsonb,text,int)', 'execute'), 'la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_hitos(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_hitos(jsonb,text,int)', 'execute'), 'se ejecuta con sesión y no como anon');
 select pg_temp.ok(not has_schema_privilege('authenticated', 'apih_idx', 'usage') and not has_schema_privilege('anon', 'apih_idx', 'usage'), 'el esquema de apoyo es privado');
 -- una persona con sesión sigue escribiendo y sus cambios llegan a las tablas de apoyo
 set local role authenticated;

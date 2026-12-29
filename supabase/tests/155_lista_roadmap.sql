@@ -74,6 +74,6 @@ delete from public.registros where lista = 'APIH_Proyectos' and id = 'PRJ-152';
 select pg_temp.comparar('después de cambios');
 select pg_temp.como('col15@test.cl');
 select pg_temp.ok(not exists (select 1 from jsonb_array_elements(public.apih_lista_roadmap('{"desde":"2026-10-01"}') -> 'carriles') c where c -> 'presupuesto' <> '{}'), 'sin permiso de montos no llega presupuesto por carril');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_roadmap(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_roadmap(jsonb,text,int)', 'execute'), 'roadmap: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_roadmap(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_roadmap(jsonb,text,int)', 'execute'), 'roadmap: se ejecuta con sesión y no como anon');
 rollback;
