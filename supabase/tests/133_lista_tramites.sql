@@ -143,8 +143,8 @@ select apih_idx.reconstruir();
 select pg_temp.ok(not exists ((select * from antes_t except all select * from apih_idx.tramites) union all (select * from apih_idx.tramites except all select * from antes_t))
    and not exists ((select * from antes_n except all select * from apih_idx.tramites_n) union all (select * from apih_idx.tramites_n except all select * from antes_n)),
   'trámites: lo mantenido por disparador es igual a una carga completa');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_decisiones(jsonb,text,int)', 'execute')
-   and not has_function_privilege('authenticated', 'public.apih_lista_cambios(jsonb,text,int)', 'execute')
-   and not has_function_privilege('authenticated', 'public.apih_lista_compromisos(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_compromisos(jsonb,text,int)', 'execute'), 'trámites: las funciones no se ejecutan desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_decisiones(jsonb,text,int)', 'execute')
+   and has_function_privilege('authenticated', 'public.apih_lista_cambios(jsonb,text,int)', 'execute')
+   and has_function_privilege('authenticated', 'public.apih_lista_compromisos(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_compromisos(jsonb,text,int)', 'execute'), 'trámites: se ejecuta con sesión y no como anon');
 rollback;

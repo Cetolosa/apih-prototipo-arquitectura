@@ -99,6 +99,6 @@ select pg_temp.ok(not exists ((select * from antes_b except all select * from ap
    and not exists ((select * from antes_n except all select * from apih_idx.bitacora_n) union all (select * from apih_idx.bitacora_n except all select * from antes_n))
    and not exists ((select * from antes_f except all select * from apih_idx.bitacora_f) union all (select * from apih_idx.bitacora_f except all select * from antes_f)),
   'bitácora: lo mantenido por disparador es igual a una carga completa');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_bitacora(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_bitacora(jsonb,text,int)', 'execute'), 'bitácora: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_bitacora(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_bitacora(jsonb,text,int)', 'execute'), 'bitácora: se ejecuta con sesión y no como anon');
 rollback;

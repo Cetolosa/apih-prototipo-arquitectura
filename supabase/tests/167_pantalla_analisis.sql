@@ -56,6 +56,6 @@ select pg_temp.como('lec167@test.cl');
 select pg_temp.ok((public.apih_pantalla_analisis() ->> 'total')::int < (a ->> 'total')::int, 'análisis: cada perfil solo lo suyo') from v;
 select pg_temp.como('nadie167@test.cl');
 select pg_temp.ok(public.apih_pantalla_analisis() = '{"filas":[],"n":0,"total":0,"porSev":{},"porGrupo":{}}', 'análisis: sin perfil, nada');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_pantalla_analisis(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_pantalla_analisis(jsonb)', 'execute'),
-  'apih_pantalla_analisis: no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_pantalla_analisis(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_pantalla_analisis(jsonb)', 'execute'),
+  'apih_pantalla_analisis: se ejecuta con sesión y no como anon');
 rollback;

@@ -84,7 +84,7 @@ select pg_temp.comparar('carga');
 update public.registros set datos = 'p1.' || (substr(datos, 4)::jsonb || '{"lider":"Beto"}')::text where id = 'PRJ-601';
 delete from public.registros where lista = 'APIH_Hitos' and id like 'HIT-6001%';
 select pg_temp.comparar('después de cambios');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_cielo(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_cielo(jsonb)', 'execute')
-   and not has_function_privilege('authenticated', 'public.apih_trabajo(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_trabajo(jsonb)', 'execute')
-   and has_function_privilege('authenticated', 'public.apih_cielo()', 'execute'), 'cielo y trabajo: las versiones con filtros no se ejecutan desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_cielo(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_cielo(jsonb)', 'execute')
+   and has_function_privilege('authenticated', 'public.apih_trabajo(jsonb)', 'execute') and not has_function_privilege('anon', 'public.apih_trabajo(jsonb)', 'execute')
+   and has_function_privilege('authenticated', 'public.apih_cielo()', 'execute'), 'cielo y trabajo: se ejecuta con sesión y no como anon');
 rollback;

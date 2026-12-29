@@ -95,6 +95,6 @@ select pg_temp.ok((select sum((g ->> 'n')::int) from jsonb_array_elements(public
 select pg_temp.como('col15@test.cl');
 select pg_temp.ok(public.apih_lista_portafolio('{}') #> '{totales,presupuesto}' = '{}'::jsonb and public.apih_lista_portafolio('{}', null, 200)::text !~ '"(presupuesto|beneficio|gastado)": *[1-9]',
   'sin permiso de montos no llegan cifras');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_portafolio(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_portafolio(jsonb,text,int)', 'execute'), 'portafolio: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_portafolio(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_portafolio(jsonb,text,int)', 'execute'), 'portafolio: se ejecuta con sesión y no como anon');
 rollback;

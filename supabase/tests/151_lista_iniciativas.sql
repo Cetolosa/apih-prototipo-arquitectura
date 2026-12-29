@@ -67,6 +67,6 @@ select pg_temp.como('nadie@test.cl');
 update public.registros set datos = 'p1.' || (substr(datos, 4)::jsonb || '{"area":"C","titulo":"Corredor movido","estado":"Stand By"}')::text where id = 'PRJ-151';
 delete from public.registros where lista = 'APIH_Proyectos' and id = 'PRJ-152';
 select pg_temp.comparar('después de cambios');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_iniciativas(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_iniciativas(jsonb,text,int)', 'execute'), 'iniciativas: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_iniciativas(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_iniciativas(jsonb,text,int)', 'execute'), 'iniciativas: se ejecuta con sesión y no como anon');
 rollback;

@@ -92,6 +92,6 @@ select apih_idx.reconstruir_tenedores();
 select pg_temp.comparar('recalculado con tolerancia propia');
 update apih_idx.tenedores_estado set hoy = date '2026-10-26';
 select pg_temp.ok(not apih_idx.tenedores_vigente(), 'tenedores: un resumen de hace dos días no vale');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_tenedores_cartera(jsonb)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_tenedores_cartera(jsonb)', 'execute'), 'tenedores: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_tenedores_cartera(jsonb)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_tenedores_cartera(jsonb)', 'execute'), 'tenedores: se ejecuta con sesión y no como anon');
 rollback;

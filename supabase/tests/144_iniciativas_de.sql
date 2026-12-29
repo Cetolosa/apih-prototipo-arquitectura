@@ -63,6 +63,6 @@ select pg_temp.comparar('después de cambios');
 select pg_temp.como('adm144@test.cl');
 select pg_temp.ok(pg_temp.falla('{}') like '%falta la persona' and pg_temp.falla('{"persona":""}') like '%falta la persona'
    and pg_temp.falla(jsonb_build_object('persona', repeat('x', 201))) like '%falta la persona', 'iniciativas_de: exige una persona de hasta 200 caracteres');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_iniciativas_de(jsonb)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_iniciativas_de(jsonb)', 'execute'), 'iniciativas_de: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_iniciativas_de(jsonb)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_iniciativas_de(jsonb)', 'execute'), 'iniciativas_de: se ejecuta con sesión y no como anon');
 rollback;

@@ -90,6 +90,6 @@ create temp table antes_rev on commit drop as select * from apih_idx.riesgo_rev;
 select apih_idx.reconstruir_revision();
 select pg_temp.ok(not exists ((select * from antes_rev except all select * from apih_idx.riesgo_rev) union all (select * from apih_idx.riesgo_rev except all select * from antes_rev)),
   'revisiones de riesgos: lo mantenido por disparador es igual a una carga completa');
-select pg_temp.ok(not has_function_privilege('authenticated', 'public.apih_lista_calendario(jsonb,text,int)', 'execute')
-   and not has_function_privilege('anon', 'public.apih_lista_calendario(jsonb,text,int)', 'execute'), 'calendario: la función no se ejecuta desde la pantalla todavía');
+select pg_temp.ok(has_function_privilege('authenticated', 'public.apih_lista_calendario(jsonb,text,int)', 'execute')
+   and not has_function_privilege('anon', 'public.apih_lista_calendario(jsonb,text,int)', 'execute'), 'calendario: se ejecuta con sesión y no como anon');
 rollback;
