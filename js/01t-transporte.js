@@ -82,7 +82,9 @@ export const AuthService = {
 };
 
 /* ---- Servicio de datos ---- */
-const LECTURAS = new Set(['apih_contexto', 'apih_usuarios', 'apih_personas', 'apih_calculos', 'apih_cielo', 'apih_trabajo', 'apih_defaults', 'apih_arranque', 'apih_cambios', 'apih_ver_como', 'apih_etapas', 'apih_pres_evaluar']);
+const ENT_DE = { APIH_Proyectos: 'projects', APIH_Propuestas: 'proposals', APIH_Riesgos: 'risks', APIH_Hitos: 'milestones', APIH_Decisiones: 'decisions', APIH_Compromisos: 'commitments', APIH_Cambios: 'changes', APIH_Bitacora: 'audit' };
+const DIFERIBLES = ['risks', 'milestones', 'decisions', 'commitments', 'changes'];   // con lectura por página no viajan en el arranque: la pantalla las pide cuando las usa
+const LECTURAS = new Set(['apih_tenedores_cartera', 'apih_iniciativas_de', 'apih_inicio', 'apih_pantalla_capacidad', 'apih_pantalla_hojaruta', 'apih_pantalla_analisis', 'apih_pantalla_resumen', 'apih_contadores', 'apih_responsables', 'apih_lista_ficha', 'apih_lista_registros', 'apih_lista_hitos', 'apih_lista_bitacora', 'apih_lista_riesgos', 'apih_lista_decisiones', 'apih_lista_cambios', 'apih_lista_compromisos', 'apih_lista_iniciativas', 'apih_lista_portafolio', 'apih_lista_tablero', 'apih_lista_cronograma', 'apih_lista_roadmap', 'apih_lista_calendario', 'apih_contexto', 'apih_usuarios', 'apih_personas', 'apih_calculos', 'apih_cielo', 'apih_trabajo', 'apih_defaults', 'apih_arranque', 'apih_cambios', 'apih_ver_como', 'apih_etapas', 'apih_pres_evaluar']);
 export class SupabaseService {
   constructor(cfg) {
     this.cfg = cfg;
@@ -90,6 +92,40 @@ export class SupabaseService {
     Object.keys(ESQUEMA).forEach(e => this.ids[e] = {}); this.ids.settings = {}; this.ids.roles = {};
   }
   get mode() { return 'supabase'; }
+  /* Lecturas por página y por pantalla: solo si la base las tiene (apih_arranque lo avisa); si no, todo se calcula con las listas completas */
+  get paginas() { return !!this._paginas; }
+  inicio(p_filtros) { return this.rpc('apih_inicio', { p_filtros }); }
+  contadores(p_filtros) { return this.rpc('apih_contadores', { p_filtros }); }
+  responsables() { return this.rpc('apih_responsables', {}); }
+  iniciativasDe(persona) { return this.rpc('apih_iniciativas_de', { p_filtros: { persona } }); }
+  capacidad(p_filtros) { return this.rpc('apih_pantalla_capacidad', { p_filtros }); }
+  hojaruta(p_filtros) { return this.rpc('apih_pantalla_hojaruta', { p_filtros }); }
+  analisis(p_filtros) { return this.rpc('apih_pantalla_analisis', { p_filtros }); }
+  resumenEj(p_filtros) { return this.rpc('apih_pantalla_resumen', { p_filtros }); }
+  buscarIni(p_filtros) { return this.rpc('apih_lista_iniciativas', { p_filtros, p_limite: 20 }); }   // el servidor resuelve las tablas por página (apih_lista_*)
+  /* Registros por código, ya con la misma forma que los de la carga completa: [{ coll, objeto, puedeEditar }] */
+  _sueltos(r) { return r.filas.map(x => { const ent = ENT_DE[x.lista]; return { coll: ESQUEMA[ent].coll, objeto: MapaDatos.objOf(ent, { [this._idCol(ent)]: x.id, [DATOS_COL.n]: JSON.stringify(x.registro) }), puedeEditar: x.puedeEditar }; }); }
+  async hijas(inis, desde) { const out = []; for (let k = 0; k < inis.length; k += 50) out.push(...this._sueltos(await this.rpc('apih_lista_ficha', { p_filtros: { inis: inis.slice(k, k + 50), desde }, p_cursor: null, p_limite: 1 }))); return out; }
+  /* mis compromisos, también los de iniciativas que no lidero */
+  async misCompromisos() {
+    const ids = []; let cursor = null;
+    do { const r = await this.rpc('apih_lista_compromisos', { p_filtros: { vista: 'debo', estado: '' }, p_cursor: cursor, p_limite: 100 }); ids.push(...r.filas.filter(x => x.src !== 'com').map(x => x.id)); cursor = r.cursor; } while (cursor);
+    const out = []; for (let k = 0; k < ids.length; k += 200) out.push(...this._sueltos(await this.porCodigo(['APIH_Compromisos'], ids.slice(k, k + 200))));
+    return out;
+  }
+  async ficha(ini) { return this._sueltos(await this.rpc('apih_lista_ficha', { p_filtros: { ini }, p_cursor: null, p_limite: 1 })); }
+  /* Búsqueda global en el servidor: por inicio de palabra, con las lecturas de cada tabla; un código exacto se pide directo. Devuelve [{ t, id, l, s }] */
+  async buscar(q) {
+    const lee = (cmd, filtros) => this.rpc(cmd, { p_filtros: filtros, p_cursor: null, p_limite: 9 }).then(r => r.filas);
+    const ini = x => ({ t: 'ini', id: x.id, l: x.registro.titulo, s: x.id + ' · ' + (x.registro.fase || '') }), risk = (id, x) => ({ t: 'risk', id, l: x.desc, s: id + ' · riesgo ' + (x.expo ?? (+x.prob || 0) * (+x.imp || 0)) });
+    const hito = (id, x, de) => ({ t: 'hito', id, l: x.nombre, s: 'Hito' + (de ? ' · ' + de : '') }), dec = (id, x) => ({ t: 'dec', id, l: x.titulo, s: id + ' · decisión ' + (x.tipo || '') });
+    const codigo = /^[a-z]+-?\d+$/i.test(q) ? this.porCodigo(['APIH_Proyectos', 'APIH_Propuestas', 'APIH_Riesgos', 'APIH_Hitos', 'APIH_Decisiones'], [...new Set([q, q.toUpperCase(), q.toLowerCase()])]) : null;
+    const [exactos, is, rs, hs, ds] = await Promise.all([codigo, lee('apih_lista_portafolio', { q }), lee('apih_lista_riesgos', { q }), lee('apih_lista_hitos', { q }), lee('apih_lista_decisiones', { q, estado: '' })]);
+    const de = { APIH_Proyectos: x => ini(x), APIH_Propuestas: x => ini(x), APIH_Riesgos: x => risk(x.id, x.registro), APIH_Hitos: x => hito(x.id, x.registro), APIH_Decisiones: x => dec(x.id, x.registro) };
+    const todos = [...(exactos ? exactos.filas.map(x => de[x.lista](x)) : []), ...is.map(ini), ...rs.map(x => risk(x.id, x)), ...hs.map(x => hito(x.id, x, x.iniTitulo)), ...ds.map(x => dec(x.id, x))];
+    return todos.filter((x, k) => todos.findIndex(y => y.t === x.t && y.id === x.id) === k);
+  }
+  porCodigo(listas, ids) { return this.rpc('apih_lista_registros', { p_filtros: { listas, ids }, p_cursor: null, p_limite: ids.length }); }   // solo lo visible de esos códigos
   get sb() { return this.cfg.supabase; }
   listName(ent) { return ent === 'settings' ? this.cfg.settingsList : ent === 'roles' ? (this.cfg.rolesList || 'APIH_Roles') : this.cfg[ESQUEMA[ent].cfg]; }
   /* --- API de dominio (lectura) --- */
@@ -152,8 +188,14 @@ export class SupabaseService {
   /* cálculos, cocina y «Mi trabajo» en una sola consulta: el servidor calcula la base una vez */
   /* Arranque en una sola consulta: las filas quedan en espera y listItems() las consume. Con las listas ya leídas, solo viajan las filas que cambiaron */
   async arranque(ents) {
-    const nombres = ents.map(e => this.listName(e)), d = (await this._cambios(nombres).catch(() => null)) || await this.rpc('apih_arranque', { p_listas: nombres }), pre = {};
-    nombres.forEach(n => pre[n] = []); d.filas.forEach(r => pre[r.lista].push(r)); this.pre = pre;
+    const nombres = ents.map(e => this.listName(e)), difer = DIFERIBLES.filter(e => ents.includes(e)).map(e => this.listName(e)), sin = () => nombres.filter(n => !difer.includes(n));
+    let viajan = this._paginas ? sin() : nombres, d = await this._cambios(viajan).catch(() => null);
+    if (!d) {   // la marca «~» pide dejar fuera esa lista; una base sin lectura por página la ignora y entrega todo
+      d = await this.rpc('apih_arranque', { p_listas: nombres.concat(difer.map(n => '~' + n)) });
+      this._paginas = !!d.paginas; viajan = this._paginas ? sin() : nombres;
+    }
+    const pre = {};
+    viajan.forEach(n => pre[n] = []); d.filas.forEach(r => pre[r.lista].push(r)); this.pre = pre;
     if (!d.delta) this.completa = Date.now();
     this.desde = d.filas.reduce((m, r) => r.actualizado && (!m || Date.parse(r.actualizado) > Date.parse(m)) ? r.actualizado : m, d.delta ? this.desde : null);
     this.quien = JSON.stringify(d.contexto);
