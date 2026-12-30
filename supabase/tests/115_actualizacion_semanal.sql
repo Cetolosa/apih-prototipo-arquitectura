@@ -24,6 +24,10 @@ select pg_temp.ok((select j->'est' from p) = '[]'::jsonb, 'las marcas de estimad
 select pg_temp.ok((select jsonb_array_length(j->'snapFase') from p) = 1 and (select j->'snapFase'->0->>0 from p) = '2026-10-28' and (select j->'snapFase'->0->1 ? 'F:Ejecución' from p), 'foto semanal de la fase');
 select pg_temp.ok((select j->'hist'->-1->>0 from p) = '2026-10-28', 'historial de avance al día');
 select pg_temp.ok((select count(*) from public.registros_v where lista='APIH_Bitacora' and datos like '%Actualización semanal: Avance 15% → 45%; RAG Verde → Ámbar; Fin estimado%') = 1, 'bitácora con las diferencias');
+select public.apih_actualizacion_semanal('PRJ-001', '{"avance":45}'::jsonb, false);
+select pg_temp.ok((select j->>'logros' = 'Se entregó X' and j->>'proximos' = 'Hacer Y' and j->>'finEst' = '2027-01-15' from (select substr(datos,4)::jsonb j from public.registros_v where id = 'PRJ-001') s), 'campo ausente: se conserva');
+select public.apih_actualizacion_semanal('PRJ-001', '{"avance":45,"logros":""}'::jsonb, false);
+select pg_temp.ok((select j->>'logros' = '' and j->>'proximos' = 'Hacer Y' from (select substr(datos,4)::jsonb j from public.registros_v where id = 'PRJ-001') s), 'vacío explícito: borra');
 select public.apih_actualizacion_semanal('PRJ-001', '{}'::jsonb, true);
 select pg_temp.ok((select count(*) from public.registros_v where lista='APIH_Bitacora' and datos like '%sin novedades, el proyecto sigue vigente%') = 1, 'sin novedades: queda en la bitácora');
 select pg_temp.ok((select jsonb_array_length(substr(datos,4)::jsonb->'snapFase') from public.registros_v where id='PRJ-001') = 1, 'la foto del mismo día se reemplaza, no se duplica');
