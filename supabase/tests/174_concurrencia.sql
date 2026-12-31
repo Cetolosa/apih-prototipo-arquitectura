@@ -75,3 +75,14 @@ select public.apih_ajustar_paso('PRJ-001:y', 30);
 select pg_temp.ok(pg_temp.j('cfgU:otro@test.cl') #> '{v,sem,aj}' = '{"PRJ-001:x":15,"PRJ-001:y":30}'::jsonb, 'comandos propios de preferencias: sin versión, se conservan');
 select pg_temp.ok(not has_function_privilege('public.apih_guardar_riesgo__i(text,jsonb)', 'execute'), 'la función sin control no queda expuesta');
 rollback;
+
+-- R4: completar con archivo no pisa lo escrito después de la vista previa
+begin; set local role authenticated;
+select pg_temp.como('adm@test.cl');
+create temp table ar on commit drop as select '{"formato":"apih-proyecto-archivo","proyecto_id":"PRJ-001","proyecto":{"resumen":"del archivo"}}'::jsonb a;
+create temp table pv on commit drop as select public.apih_importar_proyecto('PRJ-001', a, true) x from ar;
+select public.apih_guardar_iniciativa('PRJ-001', null, '{"resumen":"de otra persona"}'::jsonb);
+select pg_temp.conflicto($$select public.apih_importar_proyecto('PRJ-001', (select a from ar), false, (select x ->> 'version' from pv))$$, 'archivo: cambió tras la vista previa');
+select pg_temp.ok(pg_temp.j('PRJ-001') ->> 'resumen' = 'de otra persona', 'archivo: lo escrito entretanto se conserva');
+select pg_temp.ok((select (public.apih_importar_proyecto('PRJ-001', a, false, public.apih_importar_proyecto('PRJ-001', a, true) ->> 'version') ->> 'ok')::int from ar) = 1 and pg_temp.j('PRJ-001') ->> 'resumen' = 'del archivo', 'archivo: con vista previa vigente entra');
+rollback;
