@@ -186,7 +186,7 @@ declare
   ks text[] := array['nombre','fase','inicio','fin','resp','desc'];
   pf jsonb; dI jsonb := '{}'::jsonb; k text; v jsonb; omitidos text[] := '{}'; notas text[] := '{}'; ftx text[] := '{}'; fn jsonb; cam boolean := false;
   ip text; fp text; bloqueo text; pasos jsonb := '[]'::jsonb; x jsonb; ex jsonb; d jsonb; c text[]; h0 jsonb[]; r0 jsonb[]; nw jsonb; subs0 jsonb;
-  vistos text[] := '{}'; firmas text[] := '{}'; firma text; n int; cerrar boolean := false; antes jsonb; despues jsonb; cf text[]; hid text; pedidos text[]; p jsonb; ok int := 0; errores text[] := '{}'; cambios text[] := '{}'; malos text[]; nfil int;
+  vistos jsonb := '{}'::jsonb; firmas text[] := '{}'; firma text; n int; cerrar boolean := false; antes jsonb; despues jsonb; cf text[]; hid text; pedidos text[]; p jsonb; ok int := 0; errores text[] := '{}'; cambios text[] := '{}'; malos text[]; nfil int;
 begin
   ir := public.apih_puede_ini(p_ini); i := substr(ir.datos, 4)::jsonb;
   if public.apih_solo_lectura() then raise exception 'APIH: tu rol no permite editar este proyecto' using errcode = '42501'; end if;
@@ -230,8 +230,8 @@ begin
   for x in select e from jsonb_array_elements(case when jsonb_typeof(o -> 'subfases') = 'array' then o -> 'subfases' else '[]'::jsonb end) e loop
     if jsonb_typeof(x) <> 'object' or jsonb_typeof(x -> 'nombre') is distinct from 'string' then omitidos := omitidos || 'Subfase sin nombre válido'::text; continue; end if;
     if coalesce(x ->> 'id', '') <> '' then
-      if ('Subfase:' || (x ->> 'id')) = any(vistos) then omitidos := omitidos || ('Subfase ' || (x ->> 'id') || ': fila repetida en el archivo (se omite)'); continue; end if;
-      vistos := vistos || ('Subfase:' || (x ->> 'id'));
+      if exists (select 1 from jsonb_object_keys(x - 'id') q where coalesce(vistos -> ('Subfase:' || (x ->> 'id')), '[]'::jsonb) ? q) then omitidos := omitidos || ('Subfase ' || (x ->> 'id') || ': fila repetida en el archivo (se omite)'); continue; end if;
+      vistos := jsonb_set(vistos, array['Subfase:' || (x ->> 'id')], coalesce(vistos -> ('Subfase:' || (x ->> 'id')), '[]'::jsonb) || coalesce((select jsonb_agg(q) from jsonb_object_keys(x - 'id') q), '[]'::jsonb));
     end if;
     firma := jsonb_build_array(coalesce(x ->> 'id', ''), x -> 'fase', public.apih_norm(x ->> 'nombre'), coalesce(x ->> 'inicio', ''), coalesce(x ->> 'fin', ''), coalesce(x ->> 'resp', ''), coalesce(x ->> 'desc', ''))::text;
     if firma = any(firmas) then omitidos := omitidos || ('Subfase «' || (x ->> 'nombre') || '»: fila repetida en el archivo (se omite)'); continue; end if;
@@ -248,8 +248,8 @@ begin
   for x, n in select e, ord::int from jsonb_array_elements(case when jsonb_typeof(o -> 'hitos') = 'array' then o -> 'hitos' else '[]'::jsonb end) with ordinality t(e, ord) loop
     if jsonb_typeof(x) <> 'object' then omitidos := omitidos || ('Fila ' || n || ' de hitos: no es un registro (se omite)'); continue; end if;
     if coalesce(x ->> 'id', '') <> '' then
-      if ('Hito:' || (x ->> 'id')) = any(vistos) then omitidos := omitidos || ('Hito ' || (x ->> 'id') || ': fila repetida en el archivo (se omite)'); continue; end if;
-      vistos := vistos || ('Hito:' || (x ->> 'id'));
+      if exists (select 1 from jsonb_object_keys(x - 'id') q where coalesce(vistos -> ('Hito:' || (x ->> 'id')), '[]'::jsonb) ? q) then omitidos := omitidos || ('Hito ' || (x ->> 'id') || ': fila repetida en el archivo (se omite)'); continue; end if;
+      vistos := jsonb_set(vistos, array['Hito:' || (x ->> 'id')], coalesce(vistos -> ('Hito:' || (x ->> 'id')), '[]'::jsonb) || coalesce((select jsonb_agg(q) from jsonb_object_keys(x - 'id') q), '[]'::jsonb));
     end if;
     d := public.apih_sub(x, kh);
     ex := null;
@@ -277,8 +277,8 @@ begin
   for x, n in select e, ord::int from jsonb_array_elements(case when jsonb_typeof(o -> 'riesgos') = 'array' then o -> 'riesgos' else '[]'::jsonb end) with ordinality t(e, ord) loop
     if jsonb_typeof(x) <> 'object' then omitidos := omitidos || ('Fila ' || n || ' de riesgos: no es un registro (se omite)'); continue; end if;
     if coalesce(x ->> 'id', '') <> '' then
-      if ('Riesgo:' || (x ->> 'id')) = any(vistos) then omitidos := omitidos || ('Riesgo ' || (x ->> 'id') || ': fila repetida en el archivo (se omite)'); continue; end if;
-      vistos := vistos || ('Riesgo:' || (x ->> 'id'));
+      if exists (select 1 from jsonb_object_keys(x - 'id') q where coalesce(vistos -> ('Riesgo:' || (x ->> 'id')), '[]'::jsonb) ? q) then omitidos := omitidos || ('Riesgo ' || (x ->> 'id') || ': fila repetida en el archivo (se omite)'); continue; end if;
+      vistos := jsonb_set(vistos, array['Riesgo:' || (x ->> 'id')], coalesce(vistos -> ('Riesgo:' || (x ->> 'id')), '[]'::jsonb) || coalesce((select jsonb_agg(q) from jsonb_object_keys(x - 'id') q), '[]'::jsonb));
     end if;
     d := public.apih_sub(x, kr);
     if coalesce(x ->> 'id', '') <> '' then
