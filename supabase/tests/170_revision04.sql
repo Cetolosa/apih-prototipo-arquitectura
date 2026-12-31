@@ -16,7 +16,7 @@ insert into public.registros(lista, id, datos) values
 begin; set local role authenticated;
 select pg_temp.como('adm@test.cl');
 select public.apih_ajustar_paso('PRJ-001:hhHIT-X', 15);
-select public.apih_guardar_ajuste('cfgU:adm@test.cl', '{"n":"Ada Administra","v":{"ui":"pro","sem":{"visita":"hoy"}}}'::jsonb);
+select public.apih_guardar_ajuste('cfgU:adm@test.cl', '{"n":"Ada Administra","v":{"ui":"pro","sem":{"visita":"hoy"}}}'::jsonb, (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'cfgU:adm@test.cl'));
 select pg_temp.ok((select substr(datos,4)::jsonb #> '{v,sem}' from public.registros_v where id = 'cfgU:adm@test.cl') = '{"visita":"hoy","aj":{"PRJ-001:hhHIT-X":15}}'::jsonb, 'H07: una copia anterior no borra el ajuste guardado');
 select public.apih_ajustar_paso('PRJ-001:hhHIT-X', 0);
 select pg_temp.ok((select substr(datos,4)::jsonb #> '{v,sem,aj}' from public.registros_v where id = 'cfgU:adm@test.cl') = '{}'::jsonb, 'H07: el comando propio sí puede quitarlo');

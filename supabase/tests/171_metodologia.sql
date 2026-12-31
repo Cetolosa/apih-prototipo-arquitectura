@@ -25,7 +25,7 @@ rollback;
 begin; set local role authenticated; select pg_temp.como('adm@test.cl');
 select pg_temp.falla($$select public.apih_guardar_ajuste('cfg', pg_temp.q('APIH_Config','cfg') || '{"areas":["B","Libre"]}')$$, 'I01: no se quita un área en uso', '%la usan%');
 select pg_temp.falla($$select public.apih_guardar_ajuste('cfg', jsonb_set(pg_temp.q('APIH_Config','cfg'), '{metodo,fasesPrj}', '["Planificación","Ejecución","Transición","Cierre"]'))$$, 'I01: no se quita una fase en uso guardando la configuración', '%Eliminar fase%');
-select public.apih_guardar_ajuste('cfg', pg_temp.q('APIH_Config','cfg') || '{"areas":["A"]}');
+select public.apih_guardar_ajuste('cfg', pg_temp.q('APIH_Config','cfg') || '{"areas":["A"]}', (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'cfg'));
 select public.apih_fase_cascada('renombrar_tipo','Uno','Dos');
 select pg_temp.ok(pg_temp.q('APIH_Proyectos','PRJ-001') ->> 'tipoIni' = 'Dos' and pg_temp.q('APIH_Config','cfg') #>> '{metodo,tipos,0,nombre}' = 'Dos', 'I01: renombrar tipo arrastra las iniciativas');
 select public.apih_fase_cascada('eliminar','Piloto','Planificación');

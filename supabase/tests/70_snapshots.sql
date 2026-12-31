@@ -11,9 +11,9 @@ $$ declare n int; begin execute q; get diagnostics n = row_count; return n; end 
 
 begin; set local role authenticated;
 select pg_temp.como('colab-a@test.cl');
-select public.apih_guardar_ajuste('psnap:P1', '{"slides":["datos del área A"]}'::jsonb);
+select public.apih_guardar_ajuste('psnap:P1', '{"slides":["datos del área A"]}'::jsonb, (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'psnap:P1'));
 select pg_temp.ok((select count(*) from public.registros_v where id='psnap:P1') = 1, 'la dueña lee su presentación congelada');
-select public.apih_guardar_ajuste('psnap:P1', '{"slides":["v2"]}'::jsonb);
+select public.apih_guardar_ajuste('psnap:P1', '{"slides":["v2"]}'::jsonb, (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'psnap:P1'));
 select pg_temp.ok((select substr(datos,4) from public.registros_v where id='psnap:P1') like '%v2%', 'la dueña la edita');
 commit;
 
@@ -34,13 +34,13 @@ commit;
 begin; set local role authenticated;
 select pg_temp.como('tolosa-christian@aramark.cl');
 select pg_temp.ok((select count(*) from public.registros_v where id='psnap:P1') = 1, 'admin la lee');
-select public.apih_guardar_ajuste('psnap:P1', '{"slides":["admin"]}'::jsonb);
+select public.apih_guardar_ajuste('psnap:P1', '{"slides":["admin"]}'::jsonb, (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'psnap:P1'));
 select pg_temp.ok((select substr(datos,4) from public.registros_v where id='psnap:P1') like '%admin%', 'admin la edita');
 commit;
 select pg_temp.ok((select propietario from public.registros where id='psnap:P1') = 'colab-a@test.cl', 'la dueña no cambia cuando edita el admin');
 begin; set local role authenticated;
 select pg_temp.como('colab-a@test.cl');
-select public.apih_guardar_ajuste('psnap:P1', '{"slides":["v3"]}'::jsonb);
+select public.apih_guardar_ajuste('psnap:P1', '{"slides":["v3"]}'::jsonb, (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'psnap:P1'));
 select pg_temp.ok((select substr(datos,4) from public.registros_v where id='psnap:P1') like '%v3%', 'la dueña conserva el acceso tras la edición del admin');
 rollback;
 delete from public.registros where id='psnap:P1';
