@@ -16028,7 +16028,7 @@ begin
   v as materialized (select * from t where estado <> 'Cancelado'),
   -- por moneda: sumas declaradas de todas, e indicadores sobre la cohorte con presupuesto
   b as (select case when grouping(g) = 0 then g end g, moneda, sum(pr order by id) pr, sum(ga order by id) ga, sum(be order by id) be,
-               sum(pr order by id) filter (where pr > 0) cp, sum(ga order by id) filter (where pr > 0) cg, sum(be order by id) filter (where pr > 0) cb, count(*) filter (where pr > 0) cn
+               sum(pr order by id) filter (where pr > 0) cp, sum(ga order by id) filter (where pr > 0) cg, sum(be order by id) filter (where pr > 0) cb
           from v group by grouping sets ((moneda), (g, moneda))),
   -- terciles de beneficio y de saldo por ejecutar, dentro de cada moneda (para clasificar impacto y esfuerzo)
   o as (select moneda, array_agg(be order by be) bs, array_agg(greatest(0, pr - ga) order by greatest(0, pr - ga)) rs, count(*)::int n from t group by moneda)
@@ -16037,7 +16037,7 @@ begin
       'pres', (select coalesce(jsonb_object_agg(moneda, pr) filter (where pr <> 0 and ve_p), '{}') from b where g is null),
       'gas', (select coalesce(jsonb_object_agg(moneda, ga) filter (where ga <> 0 and ve_g), '{}') from b where g is null),
       'beneficio', (select coalesce(jsonb_object_agg(moneda, be) filter (where be <> 0 and ve_b), '{}') from b where g is null),
-      'fin', (select coalesce(jsonb_object_agg(moneda, public.apih_indicador(cp, cg, cb, ve_p, ve_g, ve_b) || jsonb_build_object('n', cn)) filter (where cp is not null and ve_p), '{}') from b where g is null)),
+      'fin', (select coalesce(jsonb_object_agg(moneda, public.apih_indicador(cp, cg, cb, ve_p, ve_g, ve_b)) filter (where cp is not null and ve_p), '{}') from b where g is null)),
     'grupos', case when coalesce(p_grupo, '') = '' then '{}'::jsonb else (select coalesce(jsonb_object_agg(g, x), '{}') from (
         select g, jsonb_build_object('pres', coalesce(jsonb_object_agg(moneda, pr) filter (where pr <> 0 and ve_p), '{}'),
                  'fin', coalesce(jsonb_object_agg(moneda, public.apih_indicador(cp, cg, cb, ve_p, ve_g, ve_b)) filter (where cp is not null and ve_p), '{}')) x
@@ -16107,6 +16107,9 @@ begin
   perform set_config('apih.interno', 'on', true);
   c := c || jsonb_build_object('estado', p_estado,$n$);
 end $mig$;
+
+
+insert into public.apih_campos (lista, campo) values ('APIH_Cambios', 'moneda') on conflict do nothing;
 
 -- ===== 20261231000300_importaciones.sql =====
 -- =====================================================================================
