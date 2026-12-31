@@ -44,6 +44,11 @@ select public.apih_solicitar_cambio('PRJ-001', 'Presupuesto', 'original', 'm', '
 select public.apih_guardar_cambio('CHG-001', '{"desc":" corregida "}', '{"desc":"original"}');
 select pg_temp.ok(pg_temp.j('CHG-001') @> '{"desc":"corregida","pNue":2000,"estado":"Solicitado"}', 'R1: la edición queda guardada');
 select pg_temp.ok(pg_temp.j('CHG-001') ->> 'moneda' = 'CLP', 'integración: la solicitud conserva la moneda de su iniciativa');
+reset role;
+insert into public.registros(lista, id, datos) values ('APIH_Proyectos','PRJ-090','p1.{"id":"PRJ-090","titulo":"En dólares","area":"Solo","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","rag":"Verde","lider":"Ada Administra","deps":[],"moneda":"USD","presupuesto":100,"inicioPlan":"2026-10-01","finPlan":"2027-03-31"}');
+set local role authenticated; select pg_temp.como('adm@test.cl');
+select pg_temp.rechaza($$select public.apih_guardar_cambio('CHG-001', '{"ini":"PRJ-090"}')$$, 'ingresa el monto en USD', 'S1: un monto en CLP no pasa a USD');
+select pg_temp.ok((public.apih_finanzas(array['PRJ-090'], '') #>> '{items,PRJ-090,ejec}') is null, 'S4: sin gasto registrado no hay ejecución');
 select pg_temp.como('per@test.cl');   -- sin montos: conserva el monto propuesto
 select public.apih_guardar_cambio('CHG-001', '{"motivo":"otro","pNue":0}', '{"motivo":"m","pNue":0}');
 select pg_temp.ok(pg_temp.j('CHG-001') ->> 'motivo' = 'otro', 'R1: edita quien no ve montos');
