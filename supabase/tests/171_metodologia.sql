@@ -9,6 +9,7 @@ $$ begin begin execute q; exception when others then if sqlerrm like patron then
 create or replace function pg_temp.q(p_lista text, p_id text) returns jsonb language sql security definer as $$ select substr(datos, 4)::jsonb from public.registros where lista = p_lista and id = p_id $$;
 delete from public.registros where lista in ('APIH_Proyectos','APIH_Propuestas','APIH_Hitos','APIH_Config');
 delete from public.perfiles where email = 'adm@test.cl';
+update public.perfiles set areas = '{}' where areas && '{A,B,Libre}';   -- perfiles de pruebas anteriores: un área asignada a una persona también está en uso (R3)
 insert into public.perfiles (email, nombre, rol, app_rol, areas, ve_montos) values ('adm@test.cl','Ada Administra','admin','Administra','{}',true);
 insert into public.registros(lista, id, datos) values
  ('APIH_Config','cfg','p1.{"hoyFija":"2026-10-28","areas":["A","B","Libre"],"metodo":{"fasesProp":["Recepción","Pre-estudio","Evaluación","Caso de Negocio","Aprobación"],"fasesPrj":["Planificación","Piloto","Ejecución","Transición","Cierre"],"tipos":[{"id":"T-1","nombre":"Uno","hitos":[{"n":"a","fase":"Pre-estudio","dias":1},{"n":"b","fase":"Piloto","dias":2}]}]}}'),
