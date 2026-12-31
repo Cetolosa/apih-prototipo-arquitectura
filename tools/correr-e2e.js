@@ -26,8 +26,9 @@ function correr(t) {   // asíncrono: el servidor de la demo vive en este mismo 
   fs.mkdirSync(path.join(__dirname, '..', 'test-results'), { recursive: true });
   fs.writeFileSync(path.join(__dirname, '..', 'test-results', 'e2e-junit.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="e2e" tests="' + R.length + '" failures="' + fallas + '">\n' + R.map(x => '  <testcase classname="e2e" name="' + esc(x.t) + '" time="' + x.seg.toFixed(1) + '">' + (x.mal ? '<failure message="' + esc(x.msg) + '"/>' : '') + '</testcase>').join('\n') + '\n</testsuite>\n');
   if (process.env.CAPTURA_CLAVES !== '1') fs.writeFileSync(process.env.CAPTURA_CLAVES, JSON.stringify(claves()));
+  // `ultimoInforme` lo escribe solo el servidor y queda fuera del catálogo a propósito: un cliente que lo envíe se rechaza
   try { const cat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'tests', 'contract', 'campos_permitidos.json'), 'utf8')), falta = [];
-    for (const [l, ks] of Object.entries(claves())) for (const k of Object.keys(ks)) if (k !== 'undefined' && k !== 'null' && !(cat[l] || []).includes(k)) falta.push(l + '.' + k);
+    for (const [l, ks] of Object.entries(claves())) for (const k of Object.keys(ks)) if (k !== 'undefined' && k !== 'null' && k !== 'ultimoInforme' && !(cat[l] || []).includes(k)) falta.push(l + '.' + k);
     if (falta.length) { fallas++; const m = 'campos fuera del catálogo del servidor: ' + falta.join(', ') + ' (regenera con tools/generar-campos.js)'; if (process.env.GITHUB_ACTIONS) console.log('::error title=campos-contract::' + m); console.log('FALLA campos-contract  ' + m); }
     else console.log('OK    campos-contract'); } catch (e) { console.log('FALLA campos-contract  ' + e.message); fallas++; }
     console.log(fallas ? 'FALLAS: ' + fallas : 'Suite completa OK'); srv.close(); if (be) await be.cerrar(); process.exit(fallas ? 1 : 0);

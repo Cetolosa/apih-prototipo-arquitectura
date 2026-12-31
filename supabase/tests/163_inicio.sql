@@ -22,7 +22,9 @@ live as (select * from e where not sb and en and not prop and viva), pl as (sele
 lt as (select * from e where not sb and en and not prop),
 r as materialized (select l.id, l.j, e.id ini, c.c -> 'riesgos' -> l.id rr, coalesce(e.sb, false) sb, e.viva, e.en, public.apih_num(l.j, 'prob') * public.apih_num(l.j, 'imp') expo from l cross join c left join e on e.id = l.j ->> 'ini' where l.lista = 'APIH_Riesgos'),
 cr as (select * from r where not sb and (rr ->> 'critico')::boolean and (ini is null or (viva and en))),
-top as (select id from r where not sb and j ->> 'estado' is distinct from 'Cerrado' and (not exists (select 1 from cr) or ini is null or en) order by expo desc, id collate "C" limit 6),
+-- abiertos y top: el mismo alcance que los críticos (filtro de pantalla, sin finalizados ni cancelados)
+ab as (select * from r where not sb and j ->> 'estado' is distinct from 'Cerrado' and (ini is null or (viva and en))),
+top as (select id from ab order by expo desc, id collate "C" limit 6),
 h as (select l.id, l.j ->> 'fecha' f from l join live v on v.id = l.j ->> 'ini' where l.lista = 'APIH_Hitos' and l.j ->> 'completado' is distinct from 'true'),
 d as (select l.id, coalesce(l.j ->> 'limite', '') lim from l left join e on e.id = l.j ->> 'ini' where l.lista = 'APIH_Decisiones' and l.j ->> 'estado' = 'Pendiente' and not coalesce(e.sb, false))
 select jsonb_build_object(
@@ -32,7 +34,7 @@ select jsonb_build_object(
      'live', (select count(*) from live), 'pipe', (select count(*) from pl), 'propAprob', (select count(*) from pl where fase = 'Aprobación' and est = 'Vigente'),
      'cerradas', (select count(*) from lt where est = 'Finalizado')),
   'pres', (select coalesce(jsonb_object_agg(mon, s), '{}') from (select mon, sum(public.apih_num(j, 'presupuesto')) s from lt where est <> 'Cancelado' and public.apih_num(j, 'presupuesto') <> 0 group by mon) z),
-  'riesgos', jsonb_build_object('abiertos', (select count(*) from r where not sb and j ->> 'estado' is distinct from 'Cerrado'), 'top', (select coalesce(jsonb_agg(id order by id collate "C"), '[]') from top)),
+  'riesgos', jsonb_build_object('abiertos', (select count(*) from ab), 'top', (select coalesce(jsonb_agg(id order by id collate "C"), '[]') from top)),
   'vencidos', (select count(*) from h where coalesce(f, '') collate "C" < public.apih_hoy()::text),
   'proximos', (select coalesce(jsonb_agg(id order by f collate "C", id collate "C"), '[]') from (select * from h where f collate "C" >= public.apih_hoy()::text order by f collate "C", id collate "C" limit 6) z),
   'decisiones', jsonb_build_object('pendientes', (select count(*) from d), 'primeras', (select coalesce(jsonb_agg(id order by lim = '', lim collate "C", id collate "C"), '[]') from (select * from d order by lim = '', lim collate "C", id collate "C" limit 5) z)),
