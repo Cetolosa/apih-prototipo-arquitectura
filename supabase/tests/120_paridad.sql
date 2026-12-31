@@ -50,6 +50,17 @@ reset role;
 update public.registros set datos = 'p1.{"hoyFija":"2026-10-28"}' where lista = 'APIH_Config' and id = 'cfg';
 set local role authenticated; select pg_temp.como('adm@test.cl');
 select public.apih_fase_cascada('renombrar', 'Construcción', 'Ejecución');
+reset role;
+update public.registros set datos = 'p1.{"hoyFija":"2026-10-28","metodo":{"fasesProp":["Recepción"],"fasesPrj":["Planificación","Ejecución","Piloto","Cierre"],"faseDesc":{"Piloto":"prueba"},"tipos":[{"id":"T-1","nombre":"N","hitos":[{"n":"a","fase":"Piloto","dias":1}]}]}}' where lista = 'APIH_Config' and id = 'cfg';
+set local role authenticated; select pg_temp.como('adm@test.cl');
+select pg_temp.falla($$select public.apih_fase_cascada('renombrar', 'Piloto', 'cierre')$$, 'renombrar a una fase existente', '%ya existe%');
+select public.apih_fase_cascada('renombrar', 'Piloto', 'Marcha blanca');
+select pg_temp.ok(((select substr(datos,4)::jsonb from public.registros_v where lista='APIH_Config' and id='cfg') #>> '{metodo,fasesPrj,2}') = 'Marcha blanca' and ((select substr(datos,4)::jsonb from public.registros_v where lista='APIH_Config' and id='cfg') #>> '{metodo,faseDesc,Marcha blanca}') = 'prueba' and ((select substr(datos,4)::jsonb from public.registros_v where lista='APIH_Config' and id='cfg') #>> '{metodo,tipos,0,hitos,0,fase}') = 'Marcha blanca', 'renombrar fase también en la configuración');
+select public.apih_fase_cascada('renombrar', 'Piloto', 'Marcha blanca');
+select pg_temp.ok(((select substr(datos,4)::jsonb from public.registros_v where lista='APIH_Config' and id='cfg') #>> '{metodo,fasesPrj,2}') = 'Marcha blanca', 'repetir el renombre con la configuración ya al día no falla');
+reset role;
+update public.registros set datos = 'p1.{"hoyFija":"2026-10-28"}' where lista = 'APIH_Config' and id = 'cfg';
+set local role authenticated; select pg_temp.como('adm@test.cl');
 select pg_temp.como('col@test.cl');
 select pg_temp.falla($$select public.apih_fase_cascada('restablecer', '', null)$$, 'metodología solo Administra', '%solo Administra%');
 -- importar proyecto

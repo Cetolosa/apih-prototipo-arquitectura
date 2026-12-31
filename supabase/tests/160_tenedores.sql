@@ -68,7 +68,7 @@ insert into public.registros(lista, id, datos)
 select 'APIH_Riesgos', 'RSG-60' || g, 'p1.' || jsonb_build_object('id', 'RSG-60' || g, 'ini', 'PRJ-60' || (1 + g % 5), 'desc', 'r' || g, 'prob', 1 + g % 5, 'imp', 5, 'estado', 'Abierto',
          'fRev', (date '2026-10-20' + g)::text)::text from generate_series(1, 12) g;
 insert into public.registros(lista, id, datos)
-select 'APIH_Bitacora', 'BIT-60' || g, 'p1.' || jsonb_build_object('id', 'BIT-60' || g, 'ini', 'PRJ-60' || (1 + g % 5), 'tipo', 'Actualización', 'texto', case when g % 4 = 0 then 'Sin novedades' else 'Avance' end,
+select 'APIH_Bitacora', 'BIT-60' || g, 'p1.' || jsonb_build_object('id', 'BIT-60' || g, 'ini', 'PRJ-60' || (1 + g % 5), 'tipo', 'Actualización', 'texto', case when g % 4 = 0 then 'Actualización semanal: sin novedades' else 'Actualización semanal: avance' end,
          'ts', (date '2026-10-28' - g * 3)::text || 'T10:00:00')::text from generate_series(0, 19) g;
 select pg_temp.ok(apih_idx.tenedores_vigente() and (select count(*) from apih_idx.tenedores) = 5, 'tenedores: el resumen se arma al escribir (5 proyectos en cartera)');
 select pg_temp.comparar('al escribir');

@@ -18,8 +18,8 @@ insert into public.perfiles (email, nombre, rol, app_rol, areas) values
   ('adm@test.cl','Ada Administra','admin','Administra','{}') on conflict (email) do update set nombre = excluded.nombre, app_rol = excluded.app_rol, areas = excluded.areas, rol = excluded.rol;
 insert into public.registros(lista, id, datos) values
  ('APIH_Config','cfg','p1.{"hoyFija":"2026-10-28"}'),
- ('APIH_Proyectos','PRJ-010','p1.{"id":"PRJ-010","titulo":"Base","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","lider":"Lía Líder","sponsor":"Otra Persona","actualizada":"2026-09-01","inicioPlan":"2026-08-01","finPlan":"2026-12-31","deps":[]}'),
- ('APIH_Proyectos','PRJ-030','p1.{"id":"PRJ-030","titulo":"Atrasado","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","lider":"Lía Líder","actualizada":"2026-10-27","inicioPlan":"2026-06-01","finPlan":"2026-09-01","deps":[]}'),
+ ('APIH_Proyectos','PRJ-010','p1.{"id":"PRJ-010","titulo":"Base","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","lider":"Lía Líder","sponsor":"Otra Persona","actualizada":"2026-09-01","ultimoInforme":"2026-09-01","inicioPlan":"2026-08-01","finPlan":"2026-12-31","deps":[]}'),
+ ('APIH_Proyectos','PRJ-030','p1.{"id":"PRJ-030","titulo":"Atrasado","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"En curso","lider":"Lía Líder","actualizada":"2026-10-27","ultimoInforme":"2026-10-27","inicioPlan":"2026-06-01","finPlan":"2026-09-01","deps":[]}'),
  ('APIH_Proyectos','PRJ-020','p1.{"id":"PRJ-020","titulo":"En standby","area":"A","tipo":"Proyecto","fase":"Ejecución","estado":"Stand By","lider":"Lía Líder","actualizada":"2026-01-01","deps":[]}'),
  ('APIH_Propuestas','PROP-001','p1.{"id":"PROP-001","titulo":"Prop vieja","area":"A","tipo":"Propuesta","fase":"Evaluación","estado":"Vigente","lider":"Lía Líder","creada":"2026-08-01"}'),
  ('APIH_Hitos','HIT-001','p1.{"id":"HIT-001","ini":"PRJ-010","nombre":"Entrega 1","fecha":"2026-10-20","completado":false,"resp":"Lía Líder","fase":"Ejecución"}'),

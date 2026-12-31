@@ -23,7 +23,7 @@ select pg_temp.ok((select j->'proy'->'PRJ-C1'->'st'->>'dia' from res) = 'on' and
 select pg_temp.ok((select j->'proy'->'PRJ-C1'->'st'->>'hit' from res) = 'na' and (select j->'proy'->'PRJ-C1'->'st'->>'rsk' from res) = 'na', 'sin hitos ni riesgos: «no aplica»');
 select pg_temp.ok((select j->'proy'->'PRJ-C2'->'st'->>'hit' from res) = 'off', 'hito vencido sin explicar apaga «Hitos»');
 select pg_temp.ok((select j->'proy'->'PRJ-C2'->'st'->>'rsk' from res) = 'off', 'revisión de riesgo vencida apaga «Riesgos»');
-select pg_temp.ok((select j->'proy'->'PRJ-C2'->'st'->>'dia' from res) = 'on', 'la fecha de actualización de la ficha cuenta como «Al día»');
+select pg_temp.ok((select j->'proy'->'PRJ-C2'->'st'->>'dia' from res) = 'off', 'editar la ficha no cuenta como «Al día»: solo el informe de avance');
 select pg_temp.ok((select j->'proy'->'PRJ-C2'->>'lleno' from res) = 'false', 'la mesa no está llena con tenedores apagados');
 select pg_temp.ok(not (select j->'proy' from res) ? 'PRJ-C3', 'un proyecto completado no entra a la cocina de esta semana');
 select pg_temp.ok((select j->'impecables'->>'PRJ-C3' from res) = 'true', 'cierre impecable: completado al 100 %, sin hitos pendientes ni riesgos abiertos');
