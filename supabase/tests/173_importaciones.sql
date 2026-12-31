@@ -56,16 +56,16 @@ rollback;
 -- importar iniciativas
 begin; set local role authenticated; select pg_temp.como('adm@test.cl');
 create temp table a on commit drop as select jsonb_build_array(x, x || '{"titulo":" nueva"}'::jsonb, '{"titulo":"p"}'::jsonb) j from (select
-  ('{"tipo":"Proyecto","titulo":"Nueva","area":"TI","lider":"Ada Administra","avance":500,"deps":["PRJ-999"],"desc":"' || repeat('a', 600) || '",
-  "hitos":[{"nombre":"Acta","fase":"Ejecución","fecha":"2027-01-10"},{"nombre":"ACTA","fase":"Ejecución"},{"nombre":"Acta","fase":"Cierre"},{"fecha":"2027-01-01"}],
-  "riesgos":[{"desc":"Atraso"},{"desc":"atraso"},{"desc":"Atraso de red"}]}')::jsonb x) s;
+  ('{"tipo":"Proyecto","titulo":"Nueva","area":"TI","lider":"Ada Administra","avance":500,"deps":["PRJ-999"],"sponsor":"O''Higgins <x>","tags":["ok",5],
+  "hitos":[{"nombre":"Acta","fase":"Ejecución","fecha":"2027-01-10"},{"nombre":"ACTA","fase":"Ejecución"},{"nombre":"Acta","fase":"Cierre"},{"fecha":"2027-01-01"},{"nombre":"Res","resp":"D''Angelo","dias":"muchos","fechaReal":"ayer"}],
+  "riesgos":[{"desc":"Atraso"},{"desc":"atraso"},{"desc":"Atraso de red","dueno":"a<b","prob":9,"fRev":"2027-13-40"}]}')::jsonb x) s;
 create temp table pre on commit drop as select public.apih_importar_iniciativas((select j from a), true) r;
 select pg_temp.ok(pg_temp.n('APIH_Proyectos') = 1 and pg_temp.n('APIH_Hitos') = 1, 'I04 la vista previa de iniciativas no guarda nada');
 create temp table res on commit drop as select public.apih_importar_iniciativas((select j from a)) r;
 select pg_temp.ok((select r - 'vistaPrevia' from res) = (select r - 'vistaPrevia' from pre), 'I04 iniciativas: vista previa = guardado');
-select pg_temp.ok((select (r ->> 'hitos')::int = 2 and (r ->> 'riesgos')::int = 2 and r -> 'omitidas' = '["nueva","p"]' from res), 'I03 repetidos dentro de la iniciativa y por título se omiten');
+select pg_temp.ok((select (r ->> 'hitos')::int = 3 and (r ->> 'riesgos')::int = 2 and r -> 'omitidas' = '["nueva","p"]' from res), 'I03 repetidos dentro de la iniciativa y por título se omiten');
 select pg_temp.ok((select r ->> 'avisos' from res) ~ 'repetido en Ejecución' and (select r ->> 'avisos' from res) ~ 'riesgo «atraso» repetido' and (select r ->> 'avisos' from res) ~ 'sin nombre'
-  and (select r ->> 'avisos' from res) ~ 'se recorta a 500' and (select r ->> 'avisos' from res) ~ '«avance» con un valor no válido' and (select r ->> 'avisos' from res) ~ 'PRJ-999 no existe', 'lo repetido, descartado o recortado se informa');
+  and (select r ->> 'avisos' from res) ~ '«sponsor» con un valor no válido' and (select r ->> 'avisos' from res) ~ '«tags» trae elementos' and (select r ->> 'avisos' from res) ~ 'hito «Res»: «resp»' and (select r ->> 'avisos' from res) ~ '«dias»' and (select r ->> 'avisos' from res) ~ '«dueno»' and (select r ->> 'avisos' from res) ~ '«prob»' and (select r ->> 'avisos' from res) ~ '«fRev»' and (select r ->> 'avisos' from res) ~ '«avance» con un valor no válido' and (select r ->> 'avisos' from res) ~ 'PRJ-999 no existe', 'todo valor descartado se informa (apóstrofo, <>, número o fecha inválidos)');
 rollback;
 
 -- H24, H29, H30, H34, plantillas
@@ -76,7 +76,9 @@ do $$ begin
   begin perform public.apih_guardar_iniciativa('PRJ-001', null, '{"finPlan":"2026-10-03"}'); raise exception 'FALLA: H24 edición';
   exception when others then if sqlerrm !~ 'no alcanza' then raise; end if; raise notice 'ok  H24 edición con plan corto rechazada'; end;
 end $$;
+reset role;   -- la plantilla es interna: la aplican el alta y la aprobación
 select pg_temp.ok(public.apih_plantilla_hitos('PRJ-001', 'T', array['Ejecución'], '2026-11-01', '') = 1, 'plantilla: no duplica por mayúsculas o espacios');
+set local role authenticated;
 create temp table c on commit drop as select public.apih_solicitar_cambio('PRJ-001', 'Presupuesto', 'x', 'y', '', null, 1200) a, public.apih_solicitar_cambio('PRJ-001', 'Presupuesto', 'x', 'y', '', null, 1400) b;
 select public.apih_resolver_cambio((select a ->> 'id' from c), 'Aprobado');
 do $$ begin

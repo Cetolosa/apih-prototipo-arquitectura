@@ -20,14 +20,16 @@ $$ select coalesce(array_agg(k || ': ' || public.apih_ver(antes -> k) || ' → '
 create or replace function public.apih_imp_con_datos(o jsonb, sin text) returns boolean language sql immutable as
 $$ select case when jsonb_typeof(o) is distinct from 'object' then true
                else exists (select 1 from jsonb_each(o) e(k, v) where k <> sin and not public.apih_vacio(v)) end $$;
--- lo que la depuración descarta o recorta se informa
+-- campos de una fila (hito, subfase, riesgo) que no superan la depuración: se informan uno a uno
+create or replace function public.apih_imp_no_valido(rot text, o jsonb, k text, tipo text, lo numeric default null, hi numeric default null) returns jsonb language sql immutable as
+$$ select case when public.apih_vacio(o -> k) then '[]'::jsonb
+     when (case tipo when 'enm' then public.apih_imp_enm(o -> k) when 'fec' then public.apih_imp_fec(o -> k) else public.apih_imp_num(o -> k, lo, hi) end) is not null then '[]'::jsonb
+     else jsonb_build_array(rot || ': «' || k || '» con un valor no válido (se ignora)') end $$;
+revoke all on function public.apih_imp_no_valido(text, jsonb, text, text, numeric, numeric) from public, anon, authenticated;
+-- lo que la depuración descarta se informa
 create or replace function public.apih_imp_descartado(tit text, x jsonb, san jsonb) returns jsonb language sql immutable as
 $$ select coalesce(jsonb_agg(m order by g, o), '[]'::jsonb) from (
-     select 1 as g, o, to_jsonb(tit || ': «' || k || '» se recorta a ' || mx || ' caracteres') as m
-       from (values ('titulo', 200, 1), ('desc', 500, 2), ('logros', 500, 3), ('proximos', 500, 4), ('bc', 500, 5), ('resumen', 500, 6), ('issue', 500, 7), ('riesgoTxt', 500, 8)) t(k, mx, o)
-      where jsonb_typeof(x -> k) = 'string' and length(btrim(x ->> k)) > mx
-     union all
-     select 2, o, to_jsonb(tit || ': «' || k || '» con un valor no válido (se ignora)')
+     select 2 as g, o, to_jsonb(tit || ': «' || k || '» con un valor no válido (se ignora)') as m
        from unnest(array['titulo','desc','logros','proximos','bc','resumen','issue','riesgoTxt','lider','sponsor','negocio','proveedor','area','categoria','prioridad','moneda','rag','fase','avance','presupuesto','gastado','beneficio','inicioPlan','finPlan','finEst','creada','faseDesde','inicioReal','finReal']) with ordinality u(k, o)
       where not public.apih_vacio(x -> k) and not san ? k) q $$;
 revoke all on function public.apih_hito_repetido(text, text, text), public.apih_riesgo_repetido(text, text), public.apih_json(text, text, text) from public, anon, authenticated;
@@ -395,7 +397,7 @@ begin
                  and public.apih_norm(substr(datos, 4)::jsonb ->> 'titulo') = public.apih_norm(x ->> 'titulo')) then
       omitidas := omitidas || to_jsonb(btrim(x ->> 'titulo')); continue; end if;
     pr := x ->> 'tipo' = 'Propuesta'; lst := case when pr then 'APIH_Propuestas' else 'APIH_Proyectos' end; pre := case when pr then 'PROP' else 'PRJ' end;
-    fs := public.apih_fases(pr);
+    fs := public.apih_fases(pr); perform public.apih_imp_limites(x);   -- un texto que no cabe no se recorta
     -- campos permitidos y depurados
     san := jsonb_strip_nulls(jsonb_build_object(
       'titulo', public.apih_imp_txt(x -> 'titulo', 200),
@@ -410,6 +412,13 @@ begin
       'deps', case when jsonb_typeof(x -> 'deps') = 'array' then (select coalesce(jsonb_agg(d), '[]'::jsonb) from jsonb_array_elements(x -> 'deps') d where jsonb_typeof(d) = 'string' and (d #>> '{}') ~ '^[A-Za-z0-9_-]{1,20}$') end,
       'tags', case when jsonb_typeof(x -> 'tags') = 'array' then (select coalesce(jsonb_agg(to_jsonb(left(btrim(t #>> '{}'), 40))), '[]'::jsonb) from jsonb_array_elements(x -> 'tags') t where jsonb_typeof(t) = 'string' and btrim(t #>> '{}') <> '') end));
     tt0 := btrim(x ->> 'titulo');
+    foreach dep in array array['deps', 'tags'] loop
+      if jsonb_typeof(x -> dep) = 'array' and jsonb_array_length(x -> dep) > coalesce(jsonb_array_length(san -> dep), 0) then
+        avisos := avisos || to_jsonb(tt0 || ': «' || dep || '» trae elementos no válidos (se ignoran)');
+      elsif not public.apih_vacio(x -> dep) and jsonb_typeof(x -> dep) <> 'array' then
+        avisos := avisos || to_jsonb(tt0 || ': «' || dep || '» con un valor no válido (se ignora)');
+      end if;
+    end loop;
     avisos := avisos || public.apih_imp_descartado(tt0, x, san);
     if san ? 'deps' then
       hay := '[]'::jsonb;
@@ -451,6 +460,8 @@ begin
         if not public.apih_vacio(h -> 'cat') and not cats ? coalesce(public.apih_imp_enm(h -> 'cat') #>> '{}', '') then avisos := avisos || to_jsonb(tt0 || ': hito «' || m || '»: categoría «' || (h ->> 'cat') || '» no válida (se ignora)'); end if;
         hf := coalesce(public.apih_imp_fec(h -> 'fecha') #>> '{}', ((case when n ->> 'inicioPlan' ~ '^\d{4}-\d{2}-\d{2}$' then (n ->> 'inicioPlan')::date else hoy end) + coalesce((public.apih_imp_num(h -> 'dias', -3650, 3650) #>> '{}')::numeric::int, 0))::text);
         ok := coalesce(h ->> 'completado' = 'true', false);
+        dep := tt0 || ': hito «' || m || '»';
+        avisos := avisos || public.apih_imp_no_valido(dep, h, 'resp', 'enm') || public.apih_imp_no_valido(dep, h, 'dias', 'num', -3650, 3650) || public.apih_imp_no_valido(dep, h, 'fechaReal', 'fec');
         hid := public.apih_siguiente('HIT', 'APIH_Hitos');
         hq := jsonb_strip_nulls(jsonb_build_object('id', hid, 'ini', nid, 'nombre', m,
                'fase', faseh, 'fecha', hf, 'completado', ok,
@@ -475,19 +486,33 @@ begin
       if fnota <> '{}'::jsonb then n := n || jsonb_build_object('faseNota', fnota); end if;
     end if;
 
+    if not public.apih_vacio(x -> 'faseNota') then
+      if jsonb_typeof(x -> 'faseNota') <> 'object' then avisos := avisos || to_jsonb(tt0 || ': «faseNota» con un valor no válido (se ignora)');
+      else
+        for fx, v in select * from jsonb_each(x -> 'faseNota') loop
+          if not public.apih_vacio(v) and (not fx = any (fs) or jsonb_typeof(v) <> 'string') then avisos := avisos || to_jsonb(tt0 || ': nota de fase «' || fx || '» no válida (se ignora)'); end if;
+        end loop;
+      end if;
+    end if;
+
     -- subfases: dentro de UNA fase del proyecto; inicio/fin vacíos heredan los de la fase
     subs := '[]'::jsonb;
     if jsonb_typeof(x -> 'subfases') = 'array' then
       select substr(datos, 4)::jsonb into cur from public.registros where lista = lst and id = nid;
       v := public.apih_ventanas(cur, nid, pr);
       for s in select * from jsonb_array_elements(x -> 'subfases') loop
-        continue when jsonb_typeof(s) is distinct from 'object' or jsonb_typeof(s -> 'nombre') is distinct from 'string';
+        if jsonb_typeof(s) is distinct from 'object' or jsonb_typeof(s -> 'nombre') is distinct from 'string' then
+          if public.apih_imp_con_datos(s, 'nombre') then avisos := avisos || to_jsonb(tt0 || ': subfase sin nombre (se omite)'); end if;
+          continue;
+        end if;
         m := left(btrim(s ->> 'nombre'), 120);
-        if m = '' or length(s ->> 'nombre') > 120 + 400 then avisos := avisos || to_jsonb((n ->> 'titulo') || ': Subfase sin nombre válido (texto de hasta 120 caracteres; se omite)'); continue; end if;
+        if m = '' then avisos := avisos || to_jsonb((n ->> 'titulo') || ': Subfase sin nombre válido (texto de hasta 120 caracteres; se omite)'); continue; end if;
         fase_sf := s ->> 'fase';
         if fase_sf is null or not (fase_sf = any (fs)) then avisos := avisos || to_jsonb((n ->> 'titulo') || ': Subfase «' || m || '»: fase inválida para ' || case when pr then 'propuesta' else 'proyecto' end); continue; end if;
         w := (select e from jsonb_array_elements(v) e where e ->> 'fase' = fase_sf limit 1);
         if w is null or w ->> 'ini' is null or w ->> 'fin' is null then avisos := avisos || to_jsonb((n ->> 'titulo') || ': Subfase «' || m || '»: la fase ' || fase_sf || ' no tiene fechas'); continue; end if;
+        dep := tt0 || ': Subfase «' || m || '»';
+        avisos := avisos || public.apih_imp_no_valido(dep, s, 'resp', 'enm') || public.apih_imp_no_valido(dep, s, 'inicio', 'fec') || public.apih_imp_no_valido(dep, s, 'fin', 'fec');
         ini_sf := coalesce(public.apih_imp_fec(s -> 'inicio') #>> '{}', w ->> 'ini'); fin_sf := coalesce(public.apih_imp_fec(s -> 'fin') #>> '{}', w ->> 'fin');
         if fin_sf < ini_sf then avisos := avisos || to_jsonb((n ->> 'titulo') || ': Subfase «' || m || '»: fechas inválidas'); continue; end if;
         if ini_sf < (w ->> 'ini') or fin_sf > (w ->> 'fin') then
@@ -536,6 +561,9 @@ begin
           if public.apih_norm(r ->> 'desc') = any(abiertos) then avisos := avisos || to_jsonb(tt0 || ': riesgo «' || left(btrim(r ->> 'desc'), 60) || '» repetido (se omite)'); continue; end if;
           abiertos := abiertos || public.apih_norm(r ->> 'desc');
         end if;
+        dep := tt0 || ': riesgo «' || left(btrim(r ->> 'desc'), 60) || '»';
+        avisos := avisos || public.apih_imp_no_valido(dep, r, 'cat', 'enm') || public.apih_imp_no_valido(dep, r, 'dueno', 'enm') || public.apih_imp_no_valido(dep, r, 'estado', 'enm')
+                  || public.apih_imp_no_valido(dep, r, 'prob', 'num', 1, 5) || public.apih_imp_no_valido(dep, r, 'imp', 'num', 1, 5) || public.apih_imp_no_valido(dep, r, 'fIdent', 'fec') || public.apih_imp_no_valido(dep, r, 'fRev', 'fec');
         rq := jsonb_strip_nulls(jsonb_build_object('desc', public.apih_imp_txt(r -> 'desc', 500), 'cat', public.apih_imp_enm(r -> 'cat'), 'dueno', public.apih_imp_enm(r -> 'dueno'), 'mit', public.apih_imp_txt(r -> 'mit', 500),
                 'estado', public.apih_imp_enm(r -> 'estado'), 'prob', public.apih_imp_num(r -> 'prob', 1, 5), 'imp', public.apih_imp_num(r -> 'imp', 1, 5), 'fIdent', public.apih_imp_fec(r -> 'fIdent'), 'fRev', public.apih_imp_fec(r -> 'fRev')));
         hid := public.apih_siguiente('RSK', 'APIH_Riesgos');
