@@ -84,7 +84,8 @@ export const AuthService = {
 /* ---- Servicio de datos ---- */
 const ENT_DE = { APIH_Proyectos: 'projects', APIH_Propuestas: 'proposals', APIH_Riesgos: 'risks', APIH_Hitos: 'milestones', APIH_Decisiones: 'decisions', APIH_Compromisos: 'commitments', APIH_Cambios: 'changes', APIH_Bitacora: 'audit' };
 const DIFERIBLES = ['risks', 'milestones', 'decisions', 'commitments', 'changes'];   // con lectura por página no viajan en el arranque: la pantalla las pide cuando las usa
-const LECTURAS = new Set(['apih_tenedores_cartera', 'apih_iniciativas_de', 'apih_inicio', 'apih_pantalla_capacidad', 'apih_pantalla_hojaruta', 'apih_pantalla_analisis', 'apih_pantalla_resumen', 'apih_contadores', 'apih_responsables', 'apih_lista_ficha', 'apih_lista_registros', 'apih_lista_hitos', 'apih_lista_bitacora', 'apih_lista_riesgos', 'apih_lista_decisiones', 'apih_lista_cambios', 'apih_lista_compromisos', 'apih_lista_iniciativas', 'apih_lista_portafolio', 'apih_lista_tablero', 'apih_lista_cronograma', 'apih_lista_roadmap', 'apih_lista_calendario', 'apih_contexto', 'apih_usuarios', 'apih_personas', 'apih_calculos', 'apih_cielo', 'apih_trabajo', 'apih_defaults', 'apih_arranque', 'apih_cambios', 'apih_ver_como', 'apih_etapas', 'apih_pres_evaluar']);
+const LECTURAS = new Set(['apih_finanzas', 'apih_tenedores_cartera', 'apih_iniciativas_de', 'apih_inicio', 'apih_pantalla_capacidad', 'apih_pantalla_hojaruta', 'apih_pantalla_analisis', 'apih_pantalla_resumen', 'apih_contadores', 'apih_responsables', 'apih_lista_ficha', 'apih_lista_registros', 'apih_lista_hitos', 'apih_lista_bitacora', 'apih_lista_riesgos', 'apih_lista_decisiones', 'apih_lista_cambios', 'apih_lista_compromisos', 'apih_lista_iniciativas', 'apih_lista_portafolio', 'apih_lista_tablero', 'apih_lista_cronograma', 'apih_lista_roadmap', 'apih_lista_calendario', 'apih_contexto', 'apih_usuarios', 'apih_personas', 'apih_calculos', 'apih_cielo', 'apih_trabajo', 'apih_defaults', 'apih_arranque', 'apih_cambios', 'apih_ver_como', 'apih_etapas', 'apih_pres_evaluar']);
+const VERSIONADOS = /^(cfg|eventos|pres|ptpl|ptema)$|^(psnap|cfgU):/;   // ajustes que no se reemplazan sin la versión leída
 export class SupabaseService {
   constructor(cfg) {
     this.cfg = cfg;
@@ -95,6 +96,7 @@ export class SupabaseService {
   /* Lecturas por página y por pantalla: solo si la base las tiene (apih_arranque lo avisa); si no, todo se calcula con las listas completas */
   get paginas() { return !!this._paginas; }
   inicio(p_filtros) { return this.rpc('apih_inicio', { p_filtros }); }
+  finanzas(p_ids, p_grupo) { return this.rpc('apih_finanzas', { p_ids, p_grupo }); }
   contadores(p_filtros) { return this.rpc('apih_contadores', { p_filtros }); }
   responsables() { return this.rpc('apih_responsables', {}); }
   iniciativasDe(persona) { return this.rpc('apih_iniciativas_de', { p_filtros: { persona } }); }
@@ -126,6 +128,7 @@ export class SupabaseService {
     return todos.filter((x, k) => todos.findIndex(y => y.t === x.t && y.id === x.id) === k);
   }
   porCodigo(listas, ids) { return this.rpc('apih_lista_registros', { p_filtros: { listas, ids }, p_cursor: null, p_limite: ids.length }); }   // solo lo visible de esos códigos
+  get controlaCambios() { return true; }   // el servidor rechaza pisar lo que otra persona cambió
   get sb() { return this.cfg.supabase; }
   listName(ent) { return ent === 'settings' ? this.cfg.settingsList : ent === 'roles' ? (this.cfg.rolesList || 'APIH_Roles') : this.cfg[ESQUEMA[ent].cfg]; }
   /* --- API de dominio (lectura) --- */
@@ -152,13 +155,30 @@ export class SupabaseService {
   async _leerAjustes() {
     const items = await this.listItems('settings'), out = {}; this.ids.settings = {}; this.ids.roles = {};
     const raw = {}; items.forEach(it => { const k = it.f.Title; if (!k) return; this.ids.settings[k] = it.spid; raw[k] = it.f[DATOS_COL.n]; });
+    const ver = {}; items.forEach(it => { if (VERSIONADOS.test(it.f.Title)) ver[it.f.Title] = (this.ver || {})['settings:' + it.f.Title] || ''; });
+    out._ver = ver;
     Object.keys(raw).forEach(k => { if (/#\d+$/.test(k)) return; try { let v = JSON.parse(raw[k]); if (v && v.__chunks) { let s = ''; for (let n = 1; n <= v.__chunks; n++) s += raw[k + '#' + n] || ''; v = JSON.parse(s); } out[k] = v; } catch (e) { } });
     return out;
   }
 
   /* Escritura: la configuración la valida y escribe el servidor (apih_guardar_ajuste, única vía); todo registro de negocio, sus comandos (cmdServidor).
      La SPA no escribe tablas: no hay altas, cambios ni bajas genéricas. */
-  async _guardarAjuste(k, v) { await this.rpc('apih_guardar_ajuste', { p_clave: k, p_valor: v }); }
+  /* `ver` = versiones de las filas tal como se leyeron los datos que están en pantalla (viaja con ellos, en St.vAj): si alguien guardó después (otra
+     persona u otra pestaña), el servidor responde conflicto (409). Los contadores (seq) no la llevan: solo suben. */
+  async _guardarAjuste(k, v, ver) {
+    const args = { p_clave: k, p_valor: v };
+    if (ver && VERSIONADOS.test(k)) {
+      const duda = (this.dudas || (this.dudas = new Map())).get(k);
+      if (duda !== undefined) {   // no se supo si el guardado anterior entró: si la fila quedó como se envió, su versión es la propia
+        const fila = (await this.listItems('settings')).find(it => it.spid === k);
+        if (fila && fila.f[DATOS_COL.n] === duda) ver[k] = (this.ver || {})['settings:' + k] || '';
+        this.dudas.delete(k);
+      }
+      args.p_version = ver[k] || '';
+    }
+    try { const r = await this.rpc('apih_guardar_ajuste', args); if (ver && r && r.version) ver[k] = r.version; }
+    catch (e) { if (args.p_version !== undefined && e.status !== 409) this.dudas.set(k, JSON.stringify(v)); throw e; }
+  }
 
   _idCol(ent) { return ent === 'settings' || ent === 'roles' ? 'Title' : ESQUEMA[ent].key; }
   async _rest(path, opt = {}, tries = 3) {
@@ -260,13 +280,13 @@ export class SupabaseService {
     Object.keys(out).forEach(k => { if (!k.startsWith('cfgU:')) return; const r = out[k]; delete out[k]; if (r && r.n) { m[r.n] = r.v; this._cfgUsig[r.n] = JSON.stringify(r.v); } });
     out.cfgU = m; return out;
   }
-  async saveSetting(k, v) {
-    if (k !== 'cfgU') return this._guardarAjuste(k, v);
+  async saveSetting(k, v, ver) {
+    if (k !== 'cfgU') return this._guardarAjuste(k, v, ver);
     const mio = 'cfgU:' + this._emailPropio();
     for (const [nombre, val] of Object.entries(v || {})) {
       const sig = JSON.stringify(val); if ((this._cfgUsig || {})[nombre] === sig) continue;
       const key = this._cfgUKey(nombre); if (key !== mio && !esAdminReal()) continue;   // la preferencia de otra persona solo la escribe el admin
-      await this._guardarAjuste(key, { n: nombre, v: val }); (this._cfgUsig = this._cfgUsig || {})[nombre] = sig;
+      await this._guardarAjuste(key, { n: nombre, v: val }, ver); (this._cfgUsig = this._cfgUsig || {})[nombre] = sig;
     }
   }
 }

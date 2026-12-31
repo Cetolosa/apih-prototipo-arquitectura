@@ -60,7 +60,7 @@ select pg_temp.falla($$select public.apih_tarea_estado('T-77', 'hecha')$$, 'pend
 select pg_temp.falla($$insert into public.registros(lista, id, datos) values ('APIH_Config', 'eventos', 'p1.[]')$$, 'insertar APIH_Config por la tabla', '%row-level security%');
 update public.registros set datos = 'p1.{"hoyFija":"2030-01-01"}' where lista = 'APIH_Config' and id = 'cfg';
 select pg_temp.ok((select count(*) from public.registros_v where id = 'cfg' and datos like '%2030%') = 0, 'actualizar APIH_Config por la tabla no cambia nada');
-select public.apih_guardar_ajuste('eventos', '[{"id":"E1","f":"2026-11-02","t":"Comité"}]'::jsonb);
+select public.apih_guardar_ajuste('eventos', '[{"id":"E1","f":"2026-11-02","t":"Comité"}]'::jsonb, (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'eventos'));
 select pg_temp.ok((select count(*) from public.registros_v where id = 'eventos' and datos like '%Comité%') = 1, 'colaborador guarda eventos por el comando');
 select pg_temp.falla($$select public.apih_guardar_ajuste('cfg', '{"umbralCritico":15}'::jsonb)$$, 'parámetros de la organización: solo quien gobierna', '%sin permiso%');
 select pg_temp.falla($$select public.apih_guardar_ajuste('cfgU:adm@test.cl', '{"n":"Ada","v":{}}'::jsonb)$$, 'preferencias de otra persona', '%sin permiso%');
@@ -71,7 +71,7 @@ select pg_temp.como('adm@test.cl');
 select pg_temp.falla($$select public.apih_guardar_ajuste('cfg', '{"umbralCritico":99}'::jsonb)$$, 'umbral fuera de rango', '%entre 1 y 25%');
 select pg_temp.falla($$select public.apih_guardar_ajuste('cfg', '{"tolDesv":"mucho"}'::jsonb)$$, 'parámetro que no es número', '%entre 0 y 365%');
 select pg_temp.falla($$select public.apih_guardar_ajuste('cfg', '{"areas":"A"}'::jsonb)$$, 'áreas que no son lista', '%debe ser una lista%');
-select public.apih_guardar_ajuste('cfg', '{"hoyFija":"2026-10-28","umbralCritico":12,"areas":["A","B"]}'::jsonb);
+select public.apih_guardar_ajuste('cfg', '{"hoyFija":"2026-10-28","umbralCritico":12,"areas":["A","B"]}'::jsonb, (select to_jsonb(actualizado) #>> '{}' from public.registros_v where lista = 'APIH_Config' and id = 'cfg'));
 select pg_temp.ok((select (substr(datos,4)::jsonb ->> 'umbralCritico')::int from public.registros_v where id = 'cfg') = 12, 'el administrador guarda los parámetros');
 select pg_temp.falla($$update public.registros set datos = 'p1.{}' where lista = 'APIH_Config' and id = 'cfg'; select 1/(select count(*) from public.registros_v where id='cfg' and datos = 'p1.{}')$$, 'ni el administrador escribe la tabla', '%division by zero%');
 commit;

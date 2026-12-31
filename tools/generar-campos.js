@@ -10,6 +10,7 @@ const EXTRAS = {
   APIH_Proyectos: ['base', 'baseHist', 'snapFase', 'legacyId', 'avanceCalc', 'fasesFechas', 'avanceManual', 'motivoAlta', 'objetivos', 'problema', 'resultadoNota', 'solicitante', 'usuarios', 'prioritaria', 'atencion', 'ruta', 'inPres'],   // avanceCalc y fasesFechas los escribe el servidor (apih_calculos, Cambiar etapa); avanceManual, el formulario     // línea base y su historial (07-gobierno), instantáneas de fase (06-administracion), id de versiones anteriores (04-flujos)
   APIH_Propuestas: ['base', 'baseHist', 'snapFase', 'legacyId', 'motivoAlta', 'objetivos', 'problema', 'resultadoNota', 'usuarios', 'prioritaria', 'atencion', 'ruta', 'inPres'],   // campos del formulario de iniciativa (alta directa, propuesta)
   APIH_Hitos: ['desc'],                                            // descripción del hito (V22.61; el e2e la inyecta sin pasar por el formulario)
+  APIH_Cambios: ['moneda'],   // moneda del presupuesto propuesto (la escribe el servidor)
   APIH_Riesgos: ['inPres'],
   APIH_Decisiones: ['escalada', 'inPres']                                     // fecha de escalamiento automático (07-gobierno)
 };

@@ -38,8 +38,9 @@ insert into res select public.apih_importar_iniciativas('[
 select pg_temp.ok(pg_temp.q('APIH_Proyectos', (select j->'creadas'->0->>'id' from res))->>'campoRaro' is null, 'los campos que no están en la lista permitida se descartan');
 select pg_temp.ok(pg_temp.q('APIH_Proyectos', (select j->'creadas'->0->>'id' from res))->'fasesFechas'->'Cierre'->>'fin' = '2026-12-31', 'las fechas de fase nacen explícitas, repartidas por el servidor');
 select pg_temp.ok(jsonb_array_length(pg_temp.q('APIH_Proyectos', (select j->'creadas'->0->>'id' from res))->'subfases') = 1, 'queda 1 subfase válida (las otras 2 generan aviso)');
-select pg_temp.ok((select jsonb_array_length(j->'avisos') from res) = 4, '4 avisos: subfase fuera de fase, fase inexistente, hito con subfase inexistente y hito de otra fase');
-select pg_temp.ok((select j->'avisos'->>0 from res) like '%Fuera%debe quedar dentro de Ejecución%', 'el aviso de la subfase fuera de la fase dice la ventana');
+select pg_temp.ok((select jsonb_array_length(j->'avisos') from res) = 5, '5 avisos: campo no admitido (R2), subfase fuera de fase, fase inexistente, hito con subfase inexistente y hito de otra fase');
+select pg_temp.ok((select j->'avisos'->>0 from res) like '%«campoRaro» no se importa%', 'el campo descartado se informa (R2)');
+select pg_temp.ok((select j->'avisos'->>1 from res) like '%Fuera%debe quedar dentro de Ejecución%', 'el aviso de la subfase fuera de la fase dice la ventana');
 select pg_temp.ok(pg_temp.q('APIH_Proyectos', (select j->'creadas'->0->>'id' from res))->'subfases'->0->>'inicio' = pg_temp.q('APIH_Proyectos', (select j->'creadas'->0->>'id' from res))->'fasesFechas'->'Ejecución'->>'ini', 'la subfase hereda las fechas de su fase');
 select pg_temp.ok((pg_temp.q('APIH_Proyectos', (select j->'creadas'->0->>'id' from res))->>'avance')::int = 40, 'el avance del archivo queda como ajuste (lo decide el servidor)');
 select pg_temp.ok(pg_temp.hs((select j->'creadas'->0->>'id' from res)) = 1, 'solo un hito queda enlazado a la subfase');
